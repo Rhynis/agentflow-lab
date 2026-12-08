@@ -257,3 +257,4 @@ xxhash==4.1.0
     #   langsmith
 zstandard==0.26.0
     # via langsmith
+jinja2==2.10
