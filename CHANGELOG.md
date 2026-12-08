@@ -13,3 +13,5 @@ All notable changes to this project are documented here. The format follows
 - Agent lab: a LangGraph planner → coder → test gate → reviewer loop with per-role models
   (Ollama, Claude Code CLI, Anthropic API, a scripted fake), shared or separate sessions per
   role, token accounting, an editable flow (`flow.json`), and `run.py` with `--compare`.
+- Session board backend: tails Claude Code and Codex transcripts (sub-agents nested, usage
+  de-duplicated), keeps per-session activity, exports a session as Markdown. ADR 0003.
