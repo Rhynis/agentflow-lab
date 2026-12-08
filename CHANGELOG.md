@@ -1,0 +1,12 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/). The version lives only in `pyproject.toml`.
+
+## [Unreleased]
+
+### Added
+- Repository bootstrap: workflow, issue and PR templates, CI gates (format, lint, strict
+  type-check, tests with an 80% coverage floor and a no-skip guard, dependency audit,
+  secret scan), Dependabot, ADR 0001.
