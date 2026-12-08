@@ -46,6 +46,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0  # scan the full history, not only the diff
-      - uses: gitleaks/gitleaks-action@v2
+      - name: Secret scan (full history)
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: 8.24.3
+          SHA256: 9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c
+        run: |
+          curl -sSfL -o gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "${SHA256}  gitleaks.tgz" | sha256sum -c -
+          tar -xzf gitleaks.tgz gitleaks
+          ./gitleaks git . --redact --verbose --no-banner --log-opts=HEAD  # this commit and its ancestors
