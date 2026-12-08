@@ -1,0 +1,24 @@
+runs/
+flow.json
+scripts/dispatch.config.json
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.dispatch.lock
+.DS_Store
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+*.report-*.json
+*.report-*.stream.jsonl
+*.report-*.log
+# Parallel implementer sessions (WORKFLOW.md)
+.worktrees/
+# Personal planning docs live in the private build-foundation repo (symlinked here)
+BUILD_PLAN_FOUNDATION.md
+BUILD_PLAN.md
+LESSONS.md
