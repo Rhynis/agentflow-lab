@@ -10,3 +10,6 @@ All notable changes to this project are documented here. The format follows
 - Repository bootstrap: workflow, issue and PR templates, CI gates (format, lint, strict
   type-check, tests with an 80% coverage floor and a no-skip guard, dependency audit,
   secret scan), Dependabot, ADR 0001.
+- Agent lab: a LangGraph planner → coder → test gate → reviewer loop with per-role models
+  (Ollama, Claude Code CLI, Anthropic API, a scripted fake), shared or separate sessions per
+  role, token accounting, an editable flow (`flow.json`), and `run.py` with `--compare`.
