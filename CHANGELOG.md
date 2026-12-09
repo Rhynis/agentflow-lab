@@ -18,3 +18,6 @@ All notable changes to this project are documented here. The format follows
 - Dashboard on 127.0.0.1:4317: the lab flow and every session live over Server-Sent Events,
   follow mode, flow editing by dragging edges, Vietnamese and English UI, Host/Origin checks
   and security headers. ADRs 0002 and 0004.
+- `scripts/dispatch.py` (headless implementer with allow and deny lists, background mode,
+  status, resume), `scripts/install_hooks.py` (optional permission notifications),
+  `scripts/simulate_sessions.py` (demo sessions), full README. ADR 0005.
