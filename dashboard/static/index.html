@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentflow</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%234cc38a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="static/css/app.css">
+</head>
+<body>
+<div id="app">
+  <header>
+    <div id="clock">--:--:--</div>
+    <div class="title">Agentflow</div>
+    <div id="lamp" class="lamp"><i></i><span data-t="connecting"></span></div>
+    <div class="spacer"></div>
+    <div class="meter"><small data-t="m_in"></small><b id="m-in">0</b></div>
+    <div class="meter"><small data-t="m_out"></small><b id="m-out">0</b></div>
+    <div class="meter"><small data-t="m_cache"></small><b id="m-cache">0</b></div>
+    <div class="meter"><small data-t="m_cost"></small><b id="m-cost">$0</b></div>
+    <div class="meter"><small data-t="m_sess"></small><b id="m-sess">0</b></div>
+    <div class="lang" role="group" aria-label="Language"><button data-lang="vi">VI</button><button data-lang="en">EN</button></div>
+  </header>
+
+  <main>
+    <div id="stage">
+      <div class="toolbar">
+        <button class="btn" id="fit" data-t="fit"></button>
+        <button class="btn" id="zout" aria-label="zoom out">−</button>
+        <span class="hint" id="zl">100%</span>
+        <button class="btn" id="zin" aria-label="zoom in">+</button>
+        <button class="btn ghost" id="relayout" data-t="relayout"></button>
+        <select class="btn" id="window" aria-label="session window"></select>
+        <span class="hint" data-t="hint_canvas"></span>
+      </div>
+      <svg id="graph" viewBox="0 0 1500 880" preserveAspectRatio="xMidYMid meet" aria-label="Agent graph">
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 Z" fill="#4d6474"/></marker>
+          <marker id="ah-aux" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 Z" fill="#2a3b47"/></marker>
+        </defs>
+      </svg>
+    </div>
+
+    <aside>
+      <div class="tabs" role="tablist">
+        <button data-pane="control" class="on" data-t="tab_control"></button>
+        <button data-pane="sessions" data-t="tab_sessions"></button>
+        <button data-pane="feed" data-t="tab_feed"></button>
+        <button data-pane="follow" data-t="tab_follow"></button>
+      </div>
+
+      <div class="pane on" id="pane-control">
+        <div class="section">
+          <h3 data-t="run_title"></h3>
+          <textarea id="task" data-tp="task_ph"></textarea>
+          <div class="row"><select class="btn" id="preset"></select><button class="btn primary" id="run" data-t="run"></button></div>
+          <div class="row"><select class="btn" id="runs"></select><button class="btn" id="replay" data-t="replay"></button></div>
+          <p data-t="quota_note"></p>
+        </div>
+        <div class="section">
+          <h3 data-t="flow_title"></h3>
+          <p data-t="flow_help"></p>
+          <div class="flowlist" id="flowlist"></div>
+          <div class="row"><button class="btn" id="flowreset" data-t="flow_reset"></button></div>
+        </div>
+        <div class="section">
+          <h3 data-t="sess_title"></h3>
+          <p data-t="sess_help"></p>
+          <label class="toggle"><input type="checkbox" id="notify"> <span data-t="notify"></span></label>
+        </div>
+      </div>
+
+      <div class="pane" id="pane-sessions">
+        <div class="search">
+          <input id="q" type="search" data-tp="search_ph" aria-label="search">
+          <button class="chip on" data-f="all" data-t="f_all"></button>
+          <button class="chip" data-f="claude">Claude</button>
+          <button class="chip" data-f="codex">Codex</button>
+          <button class="chip" data-f="active" data-t="f_active"></button>
+          <button class="chip" data-f="attention" data-t="f_attention"></button>
+        </div>
+        <div class="slist" id="slist"></div>
+      </div>
+      <div class="pane feed" id="pane-feed"></div>
+      <div class="pane" id="pane-follow"><div class="empty" data-t="follow_empty"></div></div>
+    </aside>
+  </main>
+</div>
+<div id="toast" role="status"></div>
+
+<script src="static/js/i18n.js"></script>
+<script src="static/js/board.js"></script>
+<script src="static/js/panels.js"></script>
+<script src="static/js/main.js"></script>
+</body>
+</html>
