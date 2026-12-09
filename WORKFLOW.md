@@ -13,8 +13,10 @@ lives in one of those three.
 | Implementer | Claude Code, Sonnet, a fresh session per issue (interactive, or headless via `scripts/dispatch.py`) | Implements the issue in its own worktree, runs every acceptance command, opens the PR, reports, then **stops. Never merges.** |
 | Owner | Rhynis | Decides design questions and every exception to a gate, holds secrets, runs destructive commands, grants or revokes merge authority. |
 
-**Standing merge authority:** not granted. The owner merges. If granted later, the
-grant is recorded here with its date.
+**Standing merge authority:** granted to the reviewer on 2026-12-08 by the owner. The
+reviewer merges a PR only when CI is green on its head commit, the review reproduced
+cleanly, and no change request or open question remains. Anything else goes to the
+owner. The owner can revoke this at any time; record the revocation here.
 
 ## Per-issue flow
 
