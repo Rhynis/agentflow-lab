@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - id: install
+        run: pip install -r requirements-dev.txt
+      - name: Format
+        run: ruff format --check .
+      - name: Lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}  # report every gate
+        run: ruff check .
+      - name: Type-check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}  # report every gate
+        run: mypy
+      - name: Tests + coverage (fails under 80%, fails on any skip)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}  # report every gate
+        run: pytest -q --cov --cov-report=term-missing
+      - name: Dependency audit
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}  # report every gate
+        run: pip-audit -r requirements-dev.txt --strict
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # scan the full history, not only the diff
+      - name: Secret scan (full history)
+        env:
+          VERSION: 8.24.3
+          SHA256: 9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c
+        run: |
+          curl -sSfL -o gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "${SHA256}  gitleaks.tgz" | sha256sum -c -
+          tar -xzf gitleaks.tgz gitleaks
+          ./gitleaks git . --redact --verbose --no-banner --log-opts=HEAD  # this commit and its ancestors

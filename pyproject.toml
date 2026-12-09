@@ -1,0 +1,58 @@
+[project]
+name = "agentflow-lab"
+version = "0.1.0"
+description = "Watch and steer AI coding agents: a live board for every Claude Code and Codex session on your machine, a planner/coder/reviewer lab, and headless dispatch."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+# Dependencies: requirements.in (direct) -> requirements.txt (pinned lock). Run from a checkout; not packaged.
+
+[tool.ruff]
+line-length = 130
+target-version = "py311"
+
+[tool.ruff.lint]
+# Part C of the build foundation: complexity limits (C10), docstrings (C7), no print (C6), no blind except (C6).
+select = ["E", "F", "I", "B", "UP", "C90", "PLR0912", "PLR0913", "PLR0915", "D", "T20", "BLE", "SIM", "RET", "PL"]
+ignore = ["E501", "D203", "D213", "PLR2004", "PLC0415", "PLW0603"]
+
+[tool.ruff.lint.per-file-ignores]
+# Command-line entry points print their output (that is their interface); libraries log instead.
+"run.py" = ["T201"]
+"scripts/*" = ["T201"]
+"tests/*" = ["D", "T20", "PLR", "PLC", "S"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-args = 5
+max-statements = 50
+max-branches = 12
+
+[tool.mypy]
+strict = true
+files = ["."]
+exclude = ["^tests/", "^\\.venv/", "^\\.worktrees/"]
+
+[[tool.mypy.overrides]]
+module = ["langchain_ollama.*", "langchain_anthropic.*", "phoenix.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers --strict-config"
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+source = ["."]
+omit = ["tests/*", ".venv/*", ".worktrees/*"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+skip_covered = true
