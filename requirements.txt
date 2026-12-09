@@ -28,7 +28,7 @@ distro==1.9.0
     # via langsmith
 docstring-parser==0.18.0
     # via anthropic
-fastapi==0.165.0
+fastapi==0.165.2
     # via -r requirements.in
 h11==0.16.0
     # via
@@ -62,7 +62,7 @@ jsonpointer==3.12
     # via
     #   jsonpatch
     #   langchain-core
-langchain-anthropic==1.7.13
+langchain-anthropic==1.9.0
     # via -r requirements.in
 langchain-core==1.9.2
     # via
@@ -117,7 +117,7 @@ pydantic==2.14.4
     #   ollama
 pydantic-core==2.50.5
     # via pydantic
-python-dotenv==1.2.3
+python-dotenv==1.2.4
     # via -r requirements.in
 pyyaml==6.0.4
     # via langchain-core
@@ -163,7 +163,7 @@ uuid-utils==0.20.0
     # via
     #   langchain-core
     #   langsmith
-uvicorn==0.54.0
+uvicorn==0.55.0
     # via -r requirements.in
 websockets==17.4
     # via
