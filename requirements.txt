@@ -163,7 +163,7 @@ uuid-utils==0.20.0
     # via
     #   langchain-core
     #   langsmith
-uvicorn==0.54.0
+uvicorn==0.55.0
     # via -r requirements.in
 websockets==17.4
     # via
