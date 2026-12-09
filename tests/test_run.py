@@ -1,3 +1,6 @@
+import subprocess
+import sys
+
 import pytest
 
 import run
@@ -16,11 +19,18 @@ def test_preflight_checks(monkeypatch):
     monkeypatch.setenv("OLLAMA_BASE_URL", "http://127.0.0.1:9")
     with pytest.raises(SystemExit, match="Cannot reach Ollama"):
         run.check_ollama()
-    monkeypatch.setenv("BUSY_PATTERN", "pytest")
-    with pytest.raises(SystemExit, match="Another LLM job"):
+    # A separate process, not pytest itself: macOS pgrep never matches its own ancestors.
+    marker = "agentflow-busy-probe"
+    other = subprocess.Popen([sys.executable, "-c", "import time, sys; time.sleep(30)", marker])
+    try:
+        monkeypatch.setenv("BUSY_PATTERN", marker)
+        with pytest.raises(SystemExit, match="Another LLM job"):
+            run.check_busy()
+        monkeypatch.setenv("IGNORE_BUSY", "1")
         run.check_busy()
-    monkeypatch.setenv("IGNORE_BUSY", "1")
-    run.check_busy()
+    finally:
+        other.kill()
+        other.wait()
 
 
 def test_sandbox_timeout(monkeypatch):
