@@ -40,7 +40,7 @@ distro==1.9.0
     # via langsmith
 docstring-parser==0.18.0
     # via anthropic
-fastapi==0.165.0
+fastapi==0.165.2
     # via -r requirements.in
 filelock==4.3.3
     # via cachecontrol
@@ -79,7 +79,7 @@ jsonpointer==3.12
     # via
     #   jsonpatch
     #   langchain-core
-langchain-anthropic==1.7.13
+langchain-anthropic==1.9.0
     # via -r requirements.in
 langchain-core==1.9.2
     # via
@@ -179,13 +179,13 @@ pygments==2.21.0
     #   rich
 pyparsing==3.3.3
     # via pip-requirements-parser
-pytest==9.1.1
+pytest==9.2.0
     # via
     #   -r requirements-dev.in
     #   pytest-cov
 pytest-cov==7.1.0
     # via -r requirements-dev.in
-python-dotenv==1.2.3
+python-dotenv==1.2.4
     # via -r requirements.in
 pyyaml==6.0.4
     # via langchain-core
@@ -245,7 +245,7 @@ uuid-utils==0.20.0
     # via
     #   langchain-core
     #   langsmith
-uvicorn==0.54.0
+uvicorn==0.55.0
     # via -r requirements.in
 websockets==17.4
     # via
