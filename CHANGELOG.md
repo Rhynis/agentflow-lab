@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-09
+
 ### Added
 - Repository bootstrap: workflow, issue and PR templates, CI gates (format, lint, strict
   type-check, tests with an 80% coverage floor and a no-skip guard, dependency audit,
@@ -21,3 +23,14 @@ All notable changes to this project are documented here. The format follows
 - `scripts/dispatch.py` (headless implementer with allow and deny lists, background mode,
   status, resume), `scripts/install_hooks.py` (optional permission notifications),
   `scripts/simulate_sessions.py` (demo sessions), full README. ADR 0005.
+
+### Fixed (found in review before release)
+- The busy-guard test matched pytest itself, which macOS `pgrep` never reports; it now
+  starts a separate process.
+- Test collection failed under the locked `opentelemetry-api` 1.46 (a third-party
+  DeprecationWarning with `filterwarnings = error`); targeted ignore.
+- Secret scan: replaced `gitleaks-action` (needed PR read access, deprecated Node 20) with
+  the checksum-verified gitleaks binary scanning the tested commit's history.
+
+[Unreleased]: https://github.com/Rhynis/agentflow-lab/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Rhynis/agentflow-lab/releases/tag/v0.1.0
