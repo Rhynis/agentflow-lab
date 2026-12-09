@@ -1,0 +1,166 @@
+"""Session state and the small text helpers the transcript parsers share."""
+
+import json
+import re
+import time
+from collections import deque
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+Activity = dict[str, Any]
+
+RECENT_ACTIVITY = 600
+SUMMARY_CHARS = 120
+TITLE_CHARS = 90
+GENERIC_LEAVES = ("backend", "frontend", "src", "app", "api", "web", "server", "client")
+WORKTREE_RE = re.compile(r"/([^/]+)/(?:\.worktrees|\.claude/worktrees|\.codex/worktrees|worktrees)/([^/]+)")
+
+
+def short(value: Any, n: int = 160) -> str:
+    """Collapse whitespace and truncate to n characters."""
+    s = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
+    s = " ".join(s.split())
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def project_of(cwd: str | None) -> tuple[str, str | None]:
+    """Name a session by its folder: '/home/me/code/acme/.worktrees/i42/backend' -> ('acme', 'i42')."""
+    if not cwd:
+        return "?", None
+    m = WORKTREE_RE.search(cwd)
+    if m:
+        return m.group(1), m.group(2)
+    parts = [p for p in Path(cwd).parts if p != "/"]
+    while len(parts) > 1 and parts[-1] in GENERIC_LEAVES:
+        parts.pop()
+    return (parts[-1] if parts else "?"), None
+
+
+def parse_ts(value: Any) -> float:
+    """Parse an ISO-8601 timestamp; fall back to now."""
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            pass
+    return time.time()
+
+
+def text_of(content: Any) -> str:
+    """Return the text of a message content (a string or a list of blocks)."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return " ".join(c["text"] for c in content if isinstance(c, dict) and isinstance(c.get("text"), str))
+    return ""
+
+
+def tool_arg(inp: Any) -> str:
+    """Pick the most telling argument of a tool call (the command, the file, the pattern...)."""
+    if isinstance(inp, str):
+        stripped = inp.strip()
+        return short(stripped.splitlines()[0] if stripped else "", SUMMARY_CHARS)
+    if not isinstance(inp, dict):
+        return ""
+    for k in ("command", "cmd", "file_path", "path", "pattern", "url", "description", "subagent_type", "prompt", "query"):
+        v = inp.get(k)
+        if v:
+            return short(" ".join(map(str, v)) if isinstance(v, list) else v, SUMMARY_CHARS)
+    return short(inp, SUMMARY_CHARS)
+
+
+class Session:
+    """Everything the board knows about one Claude Code or Codex session."""
+
+    def __init__(self, sid: str, agent: str, parent: str | None = None) -> None:
+        """Create an empty session."""
+        self.id, self.agent, self.parent = sid, agent, parent
+        self.dispatch_from: str | None = None
+        self.dispatch_label: str | None = None
+        self.cwd: str | None = None
+        self.project: str = "?"
+        self.worktree: str | None = None
+        self.branch: str | None = None
+        self.model: str | None = None
+        self.effort: str | None = None
+        self.entry: str | None = None
+        self.title: str | None = None
+        self.status, self.waiting = "idle", False
+        self.first_ts = self.last_ts = 0.0
+        self.last = ""
+        self.tools: dict[str, int] = {}
+        self.errors = 0
+        self.recent: deque[Activity] = deque(maxlen=RECENT_ACTIVITY)
+        self.tok = {"in": 0, "out": 0, "cache_read": 0, "turns": 0}
+        self._msg_usage: dict[str, tuple[int, int, int]] = {}
+
+    def set_cwd(self, cwd: str | None) -> None:
+        """Update the working directory and the project/worktree names derived from it."""
+        if cwd and cwd != self.cwd:
+            self.cwd = cwd
+            self.project, self.worktree = project_of(cwd)
+
+    def touch(self, ts: float) -> None:
+        """Record activity at a timestamp."""
+        self.first_ts = self.first_ts or ts
+        self.last_ts = max(self.last_ts, ts)
+
+    def start_turn(self, text: str, ts: float) -> Activity:
+        """Record a user prompt and return its activity."""
+        self.title = self.title or short(text, TITLE_CHARS)
+        self.status, self.waiting, self.last = "working", False, short(text, SUMMARY_CHARS)
+        return {"type": "prompt", "ts": ts, "text": short(text, 4000)}
+
+    def use_tool(self, name: str, inp: Any, ts: float) -> Activity:
+        """Record a tool call and return its activity."""
+        arg = tool_arg(inp)
+        self.tools[name] = self.tools.get(name, 0) + 1
+        self.status, self.waiting, self.last = "working", False, f"{name}: {arg}"
+        return {"type": "tool", "ts": ts, "tool": name, "text": arg, "input": inp}
+
+    def fail(self, text: str, ts: float) -> Activity:
+        """Record a failed tool call or API error and return its activity."""
+        self.errors += 1
+        return {"type": "result", "ts": ts, "error": True, "text": short(text, 600)}
+
+    def add_claude_usage(self, key: str, u: dict[str, Any]) -> None:
+        """Add a Claude message's usage. The same message id repeats once per content block: update, never re-add."""
+        new = (
+            (u.get("input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0),
+            u.get("output_tokens") or 0,
+            u.get("cache_read_input_tokens") or 0,
+        )
+        old = self._msg_usage.get(key)
+        if old is None:
+            self.tok["turns"] += 1
+            old = (0, 0, 0)
+        self._msg_usage[key] = new
+        self.tok["in"] += new[0] - old[0]
+        self.tok["out"] += new[1] - old[1]
+        self.tok["cache_read"] += new[2] - old[2]
+
+    def public(self) -> dict[str, Any]:
+        """Return the JSON-serialisable view sent to the browser."""
+        return {
+            "id": self.id,
+            "agent": self.agent,
+            "parent": self.parent,
+            "dispatch_from": self.dispatch_from,
+            "dispatch_label": self.dispatch_label,
+            "cwd": self.cwd,
+            "project": self.project,
+            "worktree": self.worktree,
+            "branch": self.branch,
+            "model": self.model,
+            "effort": self.effort,
+            "entry": self.entry,
+            "title": self.title,
+            "status": "waiting" if self.waiting else self.status,
+            "first_ts": self.first_ts,
+            "last_ts": self.last_ts,
+            "last": self.last,
+            "usage": dict(self.tok),
+            "tools": dict(self.tools),
+            "errors": self.errors,
+        }
