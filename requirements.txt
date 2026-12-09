@@ -117,7 +117,7 @@ pydantic==2.14.4
     #   ollama
 pydantic-core==2.50.5
     # via pydantic
-python-dotenv==1.2.3
+python-dotenv==1.2.4
     # via -r requirements.in
 pyyaml==6.0.4
     # via langchain-core
