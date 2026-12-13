@@ -27,7 +27,7 @@ it was measured on. For a build-plan phase: what it accomplishes, 1–2 sentence
 
 ## Acceptance criteria
 - [ ] <runnable command + what its real output must show>
-- [ ] `ruff format --check .` ; `ruff check .` ; `mypy` ; `pytest -q --cov` (≥ 80%, no skips) ; `pip-audit -r requirements-dev.txt --strict`
+- [ ] `ruff format --check .` ; `ruff check .` ; `mypy` ; `pytest -q --cov` (≥ 80%, no skips) ; `python scripts/audit.py`
 - [ ] CI green: paste `gh pr checks <PR>`
 
 Branch: `<feat|fix|chore|docs>-<slug>`. Start from `main` at or after `<sha>`.

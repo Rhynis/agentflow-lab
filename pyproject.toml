@@ -61,3 +61,32 @@ branch = true
 fail_under = 80
 show_missing = true
 skip_covered = true
+
+# Advisories accepted by the owner until a date; scripts/audit.py ignores them only until then.
+[[tool.agentflow.audit-ignore]]
+id = "PYSEC-2026-4403"  # GHSA-8w9h-qcf8-jg86
+package = "orjson"
+until = "2027-01-12"
+reason = "No fixed release; imported by langgraph-sdk/langsmith, 0 calls measured in the demo run and API."
+issue = "https://github.com/Rhynis/agentflow-lab/issues/26"
+
+[[tool.agentflow.audit-ignore]]
+id = "PYSEC-2026-4404"  # GHSA-gxwc-9pfr-x84p
+package = "orjson"
+until = "2027-01-12"
+reason = "No fixed release; imported by langgraph-sdk/langsmith, 0 calls measured in the demo run and API."
+issue = "https://github.com/Rhynis/agentflow-lab/issues/26"
+
+[[tool.agentflow.audit-ignore]]
+id = "PYSEC-2026-4405"  # GHSA-xx49-6mph-j9xm
+package = "orjson"
+until = "2027-01-12"
+reason = "No fixed release; imported by langgraph-sdk/langsmith, 0 calls measured in the demo run and API."
+issue = "https://github.com/Rhynis/agentflow-lab/issues/26"
+
+[[tool.agentflow.audit-ignore]]
+id = "PYSEC-2026-4406"  # GHSA-x24x-6cph-g679
+package = "orjson"
+until = "2027-01-12"
+reason = "No fixed release; imported by langgraph-sdk/langsmith, 0 calls measured in the demo run and API."
+issue = "https://github.com/Rhynis/agentflow-lab/issues/26"

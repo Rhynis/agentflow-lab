@@ -104,7 +104,8 @@ There is no database. State on disk:
   in Vietnamese.
 - Code standards: `BUILD_PLAN_FOUNDATION.md` Part C. Enforced by CI: `ruff format`,
   `ruff check` (complexity ≤10, ≤5 arguments, ≤50 statements), `mypy --strict`,
-  coverage ≥80%, no skipped tests, `pip-audit`, gitleaks. Files stay ≤400 lines.
+  coverage ≥80%, no skipped tests, `python scripts/audit.py` (pip-audit; an accepted advisory needs
+  an owner decision, an issue and an `until` date in `pyproject.toml`), gitleaks. Files stay ≤400 lines.
 
 ## Hand-off prompt
 
@@ -137,7 +138,7 @@ None. Never read or write the real ~/.claude or ~/.codex folders from tests.
 <numbered; copied or sharpened from the issue>
 
 ## Verify before pushing
-ruff format --check . && ruff check . && mypy && pytest -q --cov && pip-audit -r requirements-dev.txt --strict
+ruff format --check . && ruff check . && mypy && pytest -q --cov && python scripts/audit.py
 (CI fails on a skipped test.)
 
 ## Rules
