@@ -87,10 +87,12 @@ pip install -r requirements-dev.txt
 ruff format --check . && ruff check . && mypy
 pytest -q --cov                                  # fails under 80% coverage
 python scripts/audit.py                          # pip-audit; accepted advisories expire
+python -m playwright install chromium && pytest -m ui   # the dashboard in a real browser
 ```
 
 Tests never touch `~/.claude` or `~/.codex` and never call a real model: they use the scripted
-model and a fake `claude` binary. CI runs all of the above plus a secret scan, and fails on any
+model and a fake `claude` binary. The browser tests load the board in headless Chromium, run the demo,
+rewire an edge by dragging it, follow a session and switch the language; any console error fails them. CI runs all of the above plus a secret scan, and fails on any
 skipped test.
 
 ## Project layout

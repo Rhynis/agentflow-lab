@@ -1,0 +1,130 @@
+"""Browser smoke test of the dashboard: a real server and headless Chromium.
+
+Run with `pytest -m ui` (excluded from the default run). Needs `python -m playwright install chromium`.
+"""
+
+import json
+import socket
+import threading
+import time
+import urllib.request
+from datetime import UTC, datetime
+
+import pytest
+import uvicorn
+from playwright.sync_api import Page, expect, sync_playwright
+
+from dashboard import server
+
+pytestmark = pytest.mark.ui
+
+PROMPT = "Plan issue #42: add rate limiting"
+SETTLE_MS = 600
+
+
+def _free_port() -> int:
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    return port
+
+
+def _api(base, path):
+    with urllib.request.urlopen(base + path, timeout=5) as r:
+        return json.loads(r.read())
+
+
+@pytest.fixture(scope="module")
+def base(tmp_path_factory):
+    server.RUNS = tmp_path_factory.mktemp("runs")
+    row = {
+        "type": "user",
+        "sessionId": "ui-s1",
+        "cwd": "/Users/you/code/acme-api",
+        "timestamp": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+        "message": {"content": PROMPT},
+    }
+    server.watcher.ingest(server.watcher.parsers[0], "/p/ui-s1.jsonl", [json.dumps(row).encode()], quiet=False)
+    port = _free_port()
+    srv = uvicorn.Server(uvicorn.Config(server.app, host="127.0.0.1", port=port, log_level="error"))
+    thread = threading.Thread(target=srv.run, daemon=True)
+    thread.start()
+    for _ in range(100):
+        if srv.started:
+            break
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    srv.should_exit = True
+    thread.join(timeout=10)
+
+
+@pytest.fixture
+def page(base):
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        pg = browser.new_page(viewport={"width": 1400, "height": 900})
+        errors: list[str] = []
+        pg.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.add_init_script("localStorage.setItem('agentflow.lang', 'en')")
+        pg.goto(base + "/")
+        expect(pg.locator("g.box").first).to_be_visible()
+        yield pg
+        pg.wait_for_timeout(SETTLE_MS)  # let late errors (timers, stream handlers) surface
+        assert errors == [], f"browser errors: {errors}"
+        browser.close()
+    urllib.request.urlopen(urllib.request.Request(base + "/api/flow/reset", method="POST"), timeout=5).close()
+
+
+def box(page: Page, label: str):
+    return page.locator(f'g.box[aria-label^="{label}"]')
+
+
+def test_lab_renders_and_demo_run_is_approved(page, base):
+    for name in ("Planner", "Coder", "Gate", "Reviewer"):
+        expect(box(page, name)).to_be_visible()
+    page.select_option("#preset", "demo")
+    page.click("#run")
+    expect(page.locator("#toast")).to_contain_text("approved", timeout=20_000)
+    expect(box(page, "result")).to_have_attribute("class", "box pill s-done")
+    assert _api(base, "/api/runs")[0]["outcome"] == "approved"
+
+
+def _wait_flow(base, key, value):
+    for _ in range(50):
+        if _api(base, "/api/flow")["flow"][key] == value:
+            return
+        time.sleep(0.1)
+    raise AssertionError(f"{key} never became {value}: {_api(base, '/api/flow')['flow']}")
+
+
+def test_click_handle_cycles_and_drag_rewires(page, base):
+    page.locator('g.handle[aria-label="change gate.pass"]').click()
+    _wait_flow(base, "gate.pass", "end")
+    expect(page.locator("#flowlist b.changed")).to_have_count(1)  # the page redrew the flow
+
+    handle = page.locator('g.handle[aria-label="change reviewer.revise"]')
+    expect(handle).to_be_visible()
+    start, target = handle.bounding_box(), box(page, "Planner").bounding_box()
+    assert start and target
+    page.mouse.move(start["x"] + start["width"] / 2, start["y"] + start["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(target["x"] + target["width"] / 2, target["y"] + target["height"] / 2, steps=12)
+    page.mouse.up()
+    _wait_flow(base, "reviewer.revise", "planner")
+    expect(page.locator("#flowlist b.changed")).to_have_count(2)
+
+
+def test_session_shows_and_follow_opens(page):
+    session = page.locator("g.box", has_text="acme-api")
+    expect(session.first).to_be_visible()
+    session.first.click()
+    expect(page.locator("#pane-follow")).to_contain_text(PROMPT)
+
+
+def test_language_switch(page):
+    expect(page.locator('.tabs button[data-pane="control"]')).to_have_text("Control")
+    page.click('.lang button[data-lang="vi"]')
+    expect(page.locator('.tabs button[data-pane="control"]')).not_to_have_text("Control")
+    expect(page.locator("html")).to_have_attribute("lang", "vi")

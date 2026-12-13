@@ -36,6 +36,11 @@ jobs:
       - name: Tests + coverage (fails under 80%, fails on any skip)
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}  # report every gate
         run: pytest -q --cov --cov-report=term-missing
+      - name: Browser test of the dashboard (one leg is enough)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.os == 'ubuntu-latest' && matrix.python == '3.13' }}
+        run: |
+          python -m playwright install --with-deps chromium
+          pytest -q -m ui
       - name: Dependency audit
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}  # report every gate
         run: python scripts/audit.py  # pip-audit --strict, minus owner-accepted advisories until their date
