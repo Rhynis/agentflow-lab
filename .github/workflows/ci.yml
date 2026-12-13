@@ -38,7 +38,7 @@ jobs:
         run: pytest -q --cov --cov-report=term-missing
       - name: Dependency audit
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}  # report every gate
-        run: pip-audit -r requirements-dev.txt --strict
+        run: python scripts/audit.py  # pip-audit --strict, minus owner-accepted advisories until their date
 
   secrets:
     runs-on: ubuntu-latest

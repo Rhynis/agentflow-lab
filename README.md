@@ -86,7 +86,7 @@ The settings file is backed up first. Codex records approval requests itself.
 pip install -r requirements-dev.txt
 ruff format --check . && ruff check . && mypy
 pytest -q --cov                                  # fails under 80% coverage
-pip-audit -r requirements-dev.txt --strict
+python scripts/audit.py                          # pip-audit; accepted advisories expire
 ```
 
 Tests never touch `~/.claude` or `~/.codex` and never call a real model: they use the scripted

@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+- orjson 3.13.0 advisories PYSEC-2026-4403 to 4406 have no fixed release; accepted by the owner
+  until 2027-01-12 (#26). `scripts/audit.py` runs pip-audit and stops ignoring them after that date.
+
+### Changed
+- CI actions: `actions/checkout` v7, `actions/setup-python` v7 (#22).
+- Dependencies: uvicorn 0.55.0, python-dotenv 1.2.4, fastapi 0.165.2, langchain-anthropic 1.9.0,
+  pytest 9.2.0 (#24).
+
 ## [0.1.0] - 2026-12-09
 
 ### Added

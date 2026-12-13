@@ -85,7 +85,7 @@ yêu cầu duyệt vào transcript.
 pip install -r requirements-dev.txt
 ruff format --check . && ruff check . && mypy
 pytest -q --cov                                  # trượt nếu coverage dưới 80%
-pip-audit -r requirements-dev.txt --strict
+python scripts/audit.py                          # pip-audit; lỗ hổng được chấp nhận có hạn
 ```
 
 Test không bao giờ đụng `~/.claude` hay `~/.codex` và không gọi model thật: dùng model giả lập và
