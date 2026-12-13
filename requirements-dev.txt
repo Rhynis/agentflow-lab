@@ -44,6 +44,8 @@ fastapi==0.165.2
     # via -r requirements.in
 filelock==4.3.3
     # via cachecontrol
+greenlet==3.5.6
+    # via playwright
 h11==0.16.0
     # via
     #   httpcore
@@ -156,6 +158,8 @@ pip-requirements-parser==32.0.1
     # via pip-audit
 platformdirs==4.14.9
     # via pip-audit
+playwright==1.63.0
+    # via -r requirements-dev.in
 pluggy==1.7.0
     # via
     #   pytest
@@ -173,6 +177,8 @@ pydantic==2.14.4
     #   ollama
 pydantic-core==2.50.5
     # via pydantic
+pyee==13.0.1
+    # via playwright
 pygments==2.21.0
     # via
     #   pytest
@@ -233,6 +239,7 @@ typing-extensions==4.16.0
     #   opentelemetry-api
     #   pydantic
     #   pydantic-core
+    #   pyee
     #   starlette
     #   typing-inspection
 typing-inspection==0.4.5

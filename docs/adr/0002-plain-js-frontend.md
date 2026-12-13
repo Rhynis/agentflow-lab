@@ -15,6 +15,7 @@ Content-Security-Policy allows only `'self'`.
 
 ## Consequences
 - Zero frontend install, zero bundle. Files are served as-is.
-- No type-checker and no unit tests run on the JS; the server tests check that the page
-  and scripts are served, and changes to the UI are verified by loading the page.
-  If the UI grows past a few hundred lines per file, revisit (TypeScript + a build).
+- No type-checker runs on the JS. Since Phase 2.4 (#25) a Playwright test (`pytest -m ui`,
+  one CI leg) loads the page in headless Chromium and fails on any console error, a broken
+  demo run, flow editing, session follow or the language switch. If the UI grows past a few
+  hundred lines per file, revisit (TypeScript + a build).

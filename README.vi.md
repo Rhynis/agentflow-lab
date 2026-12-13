@@ -86,10 +86,12 @@ pip install -r requirements-dev.txt
 ruff format --check . && ruff check . && mypy
 pytest -q --cov                                  # trượt nếu coverage dưới 80%
 python scripts/audit.py                          # pip-audit; lỗ hổng được chấp nhận có hạn
+python -m playwright install chromium && pytest -m ui   # dashboard trong trình duyệt thật
 ```
 
 Test không bao giờ đụng `~/.claude` hay `~/.codex` và không gọi model thật: dùng model giả lập và
-một file `claude` giả. CI chạy tất cả các lệnh trên, quét secret, và trượt nếu có test bị skip.
+một file `claude` giả. Test trình duyệt mở bảng trong Chromium không giao diện, chạy demo,
+kéo đổi một mũi tên, theo dõi một phiên và đổi ngôn ngữ; có lỗi console nào là trượt. CI chạy tất cả các lệnh trên, quét secret, và trượt nếu có test bị skip.
 
 ## Cấu trúc thư mục
 
