@@ -18,8 +18,10 @@ ast-serialize==0.13.1
     # via mypy
 boolean-py==5.0
     # via license-expression
-cachecontrol==0.15.0
-    # via pip-audit
+cachecontrol[filecache]==0.15.0
+    # via
+    #   cachecontrol
+    #   pip-audit
 certifi==2026.11.20
     # via
     #   httpcore
@@ -30,7 +32,7 @@ charset-normalizer==3.5.3
     # via requests
 click==8.5.1
     # via uvicorn
-coverage==7.18.0
+coverage[toml]==7.18.0
     # via pytest-cov
 cyclonedx-python-lib==11.14.0
     # via pip-audit
@@ -148,8 +150,6 @@ packaging==26.4
     #   pytest
 pathspec==1.1.1
     # via mypy
-pip==26.3
-    # via pip-api
 pip-api==0.0.35
     # via pip-audit
 pip-audit==2.10.1
@@ -158,7 +158,7 @@ pip-requirements-parser==32.0.1
     # via pip-audit
 platformdirs==4.14.9
     # via pip-audit
-playwright==1.63.0
+playwright==1.66.0
     # via -r requirements-dev.in
 pluggy==1.7.0
     # via
@@ -177,8 +177,6 @@ pydantic==2.14.4
     #   ollama
 pydantic-core==2.50.5
     # via pydantic
-pyee==13.0.1
-    # via playwright
 pygments==2.21.0
     # via
     #   pytest
@@ -239,7 +237,6 @@ typing-extensions==4.16.0
     #   opentelemetry-api
     #   pydantic
     #   pydantic-core
-    #   pyee
     #   starlette
     #   typing-inspection
 typing-inspection==0.4.5
