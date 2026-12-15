@@ -78,7 +78,7 @@ langchain-protocol==0.0.22
     # via
     #   langchain-core
     #   langgraph-sdk
-langgraph==1.2.25
+langgraph==1.3.3
     # via -r requirements.in
 langgraph-checkpoint==4.3.2
     # via
@@ -86,10 +86,12 @@ langgraph-checkpoint==4.3.2
     #   langgraph-prebuilt
 langgraph-prebuilt==1.1.3
     # via langgraph
-langgraph-sdk==0.4.14
+langgraph-sdk==0.4.17
     # via langgraph
 langsmith==0.16.9
     # via langchain-core
+meteorjson==3.13.0
+    # via langgraph-sdk
 ollama==0.6.5
     # via langchain-ollama
 opentelemetry-api==1.46.1
@@ -97,9 +99,7 @@ opentelemetry-api==1.46.1
     #   anthropic
     #   fastapi
 orjson==3.13.0
-    # via
-    #   langgraph-sdk
-    #   langsmith
+    # via langsmith
 ormsgpack==1.13.1
     # via langgraph-checkpoint
 packaging==26.4
