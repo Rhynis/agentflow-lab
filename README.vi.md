@@ -22,6 +22,9 @@ chạy headless.
 - **Giao việc headless.** `scripts/dispatch.py` chạy `claude -p` trên một file handoff với danh sách
   lệnh được phép và danh sách cấm cứng (không merge, không force-push, không `rm -rf`), chạy nền, và
   trả về báo cáo JSON liệt kê mọi quyền bị từ chối. Xem [docs/DISPATCH.vi.md](docs/DISPATCH.vi.md).
+- **Hộp thư agent.** `scripts/agent_send.py --to qiki/planner "…"` thả một tin để phiên đang chạy
+  nhận: ngay lập tức trong terminal mở kèm cờ channel, cùng prompt kế tiếp trong VS Code (hook).
+  Trả lời quay về qua outbox. Xem [docs/INBOX.vi.md](docs/INBOX.vi.md).
 
 ![Bảng: lab bên trái, các phiên Claude Code và Codex bên phải](docs/screenshot.png)
 
@@ -101,10 +104,10 @@ dashboard/server.py   app FastAPI, luồng SSE, các endpoint
 dashboard/security.py kiểm tra Host/Origin và security header
 dashboard/sessions/   bộ đọc transcript Claude Code và Codex, watcher, xuất Markdown
 dashboard/static/     index.html, css/, js/ (i18n, board, panels, main)
-scripts/              dispatch.py, install_hooks.py, simulate_sessions.py
+scripts/              dispatch.py, install_hooks.py, agent_send.py, inbox_hook.py, simulate_sessions.py
 run.py                chạy lab từ terminal
 tests/                pytest
-docs/                 DISPATCH.md, adr/, ảnh chụp
+docs/                 DISPATCH.md, INBOX.md, adr/, ảnh chụp
 ```
 
 ## Triển khai

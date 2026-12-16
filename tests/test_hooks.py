@@ -34,3 +34,20 @@ def test_cli_backs_up_and_uninstalls(tmp_path, capsys):
     assert list(settings.parent.glob("settings.local.json.bak-agentflow-*"))
     hooks.main(["--project", str(tmp_path), "--uninstall"])
     assert json.loads(settings.read_text()) == MINE
+
+
+def test_inbox_flag_adds_prompt_and_stop_hooks_and_plain_install_keeps_them():
+    with_inbox = hooks.apply(MINE, 4317, uninstall=False, inbox=True)
+    assert hooks.apply(with_inbox, 4317, uninstall=False, inbox=True) == with_inbox
+    for ev in ("UserPromptSubmit", "Stop"):
+        (cmd,) = with_inbox["hooks"][ev][0]["hooks"]
+        assert hooks.INBOX_MARK in cmd["command"] and "inbox_hook.py" in cmd["command"] and cmd["command"].count("|| true") == 1
+        assert "channels" not in cmd["command"]  # the installer never opts a session into a channel
+    assert hooks.apply(with_inbox, 4317, uninstall=False)["hooks"]["Stop"] == with_inbox["hooks"]["Stop"]
+    assert hooks.apply(with_inbox, 4317, uninstall=True) == MINE
+
+
+def test_cli_inbox_flag(tmp_path):
+    hooks.main(["--project", str(tmp_path), "--inbox"])
+    written = json.loads((tmp_path / ".claude" / "settings.local.json").read_text())
+    assert {"Notification", "UserPromptSubmit", "Stop"} <= set(written["hooks"])
