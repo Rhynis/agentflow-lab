@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Agent inbox (#37): `scripts/agent_send.py` drops a message for `project/role` or a session id;
+  a stdio channel server (`agentflow/inbox_channel.py`) pushes it into a terminal session started
+  with `--dangerously-load-development-channels server:agentflow-inbox`, and
+  `install_hooks.py --inbox` delivers it through `UserPromptSubmit`/`Stop` hooks elsewhere. Replies
+  go to an outbox. The dashboard shows each session's inbox address and counts. ADR 6, docs/INBOX.md.
 - Browser test of the dashboard (`pytest -m ui`, Playwright + Chromium) in CI.
 
 ### Changed

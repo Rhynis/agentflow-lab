@@ -139,7 +139,7 @@ async function renderFollow(refetch){
   let head=`<div class="follow-head"><h3>${esc(nodeName(n))}</h3><div class="hint">${esc(t("st_"+n.status))}</div><div class="kv">`;
   if (n.kind==="session"){ const s=n.data; const from=s.dispatch_from&&nodes.get("cc:"+s.dispatch_from);
     head+=kv("fo_task",s.title)+kv("agent",(s.agent==="codex"?"Codex":"Claude Code")+(srcLabel(s)?"  "+srcLabel(s):""))+kv("fo_project",s.cwd)+kv("fo_branch",s.branch)+kv("fo_model",[s.model,s.effort].filter(Boolean).join("  "))
-      +kv("fo_from",from?from.name+"  ("+(s.dispatch_label||"")+")":"")+kv("fo_tokens",`${fmt(n.tin)} / ${fmt(n.tout)}  cache ${fmt(n.cache)}  ${s.usage?.turns||0} ${t("turns")}`+(s.errors?`  ${s.errors} ${t("errors")}`:""));
+      +kv("fo_from",from?from.name+"  ("+(s.dispatch_label||"")+")":"")+kv("fo_inbox",s.inbox?inboxLabel(s.inbox):"")+kv("fo_tokens",`${fmt(n.tin)} / ${fmt(n.tout)}  cache ${fmt(n.cache)}  ${s.usage?.turns||0} ${t("turns")}`+(s.errors?`  ${s.errors} ${t("errors")}`:""));
     head+=`</div><div class="actions"><button class="btn" id="a-center">${esc(t("center"))}</button><button class="btn" id="a-replay">${esc(t("replay_s"))}</button><a class="btn" id="a-export" download href="/api/sessions/${encodeURIComponent(s.id)}/export.md">${esc(t("export"))}</a></div></div><div class="stats" id="stats"></div>`; }
   else { head+=kv("fo_model",n.meta)+kv("fo_tokens",(n.tin||n.tout)?`${fmt(n.tin)} / ${fmt(n.tout)}`:"")+`</div></div>`; }
   head+=`<div class="tl" id="tl"></div>`;
@@ -195,6 +195,8 @@ function showPane(p){ document.querySelectorAll(".tabs button").forEach(b=>b.cla
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{ showPane(b.dataset.pane); if(b.dataset.pane==="sessions") renderList(); });
 
 // =============================================================== sessions list
+// Agent inbox (docs/INBOX.md): the address a session listens on and its message counts. Never message bodies.
+function inboxLabel(b){ return `${t("inbox")} ${b.address||b.session}: ${b.pending} ${t("in_pending")} · ${b.delivered} ${t("in_delivered")} · ${b.rejected} ${t("in_rejected")}`; }
 let listFilter="all", listQueued=false;
 function queueList(){ if(listQueued) return; listQueued=true; requestAnimationFrame(()=>{ listQueued=false; renderList(); }); }
 function renderList(){
@@ -209,7 +211,7 @@ function renderList(){
     if (q && ![s.project,s.worktree,s.branch,s.model,s.title,s.cwd].join(" ").toLowerCase().includes(q)) return false;
     return true; }).sort((a,b)=>(b.data.last_ts||0)-(a.data.last_ts||0));
   el.innerHTML = rows.length ? rows.map(n=>{ const s=n.data; const ago=Math.round((Date.now()/1000-(s.last_ts||0))/60);
-    return `<div class="row2 ${n.id===followId?"sel":""}" data-id="${esc(n.id)}"><i class="l ${n.status}"></i><div><div class="nm">${esc(n.name)}<span class="tag">${s.agent==="codex"?"Codex":"Claude"}</span></div><div class="sub">${esc(short(s.title||s.last||"",70))}</div><div class="sub">${esc([shortModel(s.model),s.branch,srcLabel(s)].filter(Boolean).join("  "))}</div></div><div class="rt">${fmtk(n.tin+n.tout)}<br>${ago<1?"<1":ago} min</div></div>`; }).join("")
+    return `<div class="row2 ${n.id===followId?"sel":""}" data-id="${esc(n.id)}"><i class="l ${n.status}"></i><div><div class="nm">${esc(n.name)}<span class="tag">${s.agent==="codex"?"Codex":"Claude"}</span></div><div class="sub">${esc(short(s.title||s.last||"",70))}</div><div class="sub">${esc([shortModel(s.model),s.branch,srcLabel(s)].filter(Boolean).join("  "))}</div>${s.inbox?`<div class="sub">${esc(inboxLabel(s.inbox))}</div>`:""}</div><div class="rt">${fmtk(n.tin+n.tout)}<br>${ago<1?"<1":ago} min</div></div>`; }).join("")
     : `<div class="empty">${esc(t("no_sessions"))}</div>`;
   el.querySelectorAll(".row2").forEach(r=>r.onclick=()=>{ const n=nodes.get(r.dataset.id); if(n){ if(n.hidden){ windowH=12; fillWindowSelect(); refreshSessionVisibility(); } centerOn(n); select(n); } });
 }

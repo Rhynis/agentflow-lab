@@ -1,0 +1,95 @@
+# 6. Agent inbox: a channel in the terminal, a hook in VS Code until verified
+
+- Status: proposed (the VS Code part awaits verification on the owner's Mac, below)
+- Date: 2026-12-17
+
+## Context
+The owner runs several Claude Code sessions (planner/reviewer and implementers, in the VS Code
+extension and in terminals) and a Claude session in the claude.ai app. A message from one to
+another goes through the owner by hand. The claude.ai session reaches the Mac only by writing
+files into folders connected through the desktop app; it cannot reach a `localhost` port. So
+the transport is files, and the question is how a file becomes text in a running session.
+
+What the Claude Code docs say (read 2026-12-17: `channels.md`, `channels-reference.md`,
+`mcp.md`, `env-vars.md`, `hooks-guide.md`):
+
+- **Channels** are the only documented way to push text into a running session: a stdio MCP
+  server declares `capabilities.experimental['claude/channel']` and sends
+  `notifications/claude/channel` with `{content, meta}`. Events that arrive while Claude is busy
+  are delivered together at its next turn. Research preview.
+- Custom channels are not on the allowlist and need
+  `claude --dangerously-load-development-channels server:<name>` in an **interactive** session.
+  "If you pass it in non-interactive mode with `-p` or through the Agent SDK, Claude Code
+  ignores the flag and the channel doesn't register."
+- The docs show the channel flags **only for the CLI**. Nothing says whether the VS Code
+  extension can load a development channel. The hooks guide groups "Claude Desktop, the VS Code
+  extension, and other hosts that answer permission requests through the Agent SDK", which hints
+  that the flag may be ignored there too. A hint, not a result.
+- A server that is configured but not opted in as a channel still starts, and Claude Code
+  "drops the events silently". A naive server registered at user level would therefore claim
+  messages in every VS Code session and lose them.
+- On the v2 MCP client runtime, a channel server that negotiates protocol revision 2026-07-28
+  is not registered as a channel. `MCP_PROTOCOL_NEGOTIATION=legacy` keeps every server on the
+  earlier handshake.
+- `CLAUDE_CODE_SESSION_ID` is set for stdio MCP servers and hooks, so both can serve a
+  per-session inbox.
+- Hooks run in every surface. `UserPromptSubmit` can add `hookSpecificOutput.additionalContext`;
+  a `Stop` hook can return `{"decision": "block", "reason": ...}` and the session keeps working
+  on the reason (`stop_hook_active` tells the hook it already did; there is a block cap of 8).
+  Neither wakes an idle session.
+
+## Decision
+- **Terminal = channel.** `agentflow/inbox_channel.py` is a stdio MCP server, stdlib only, with a
+  hand-written JSON-RPC loop (initialize, ping, tools/list, tools/call): five methods do not
+  justify the `mcp` package and its dependency tree. It declares `claude/channel` and a `reply`
+  tool, never `claude/channel/permission`, and never negotiates 2026-07-28.
+- The server claims messages **only when its parent `claude` process was started with
+  `server:agentflow-inbox` on a channels flag** (read from `ps`), or with
+  `AGENTFLOW_INBOX_ACTIVE=1`. Otherwise it stays dormant, so a session that cannot show the
+  events never swallows them.
+- **VS Code = hook fallback until verified.** `python scripts/install_hooks.py --inbox` adds a
+  `UserPromptSubmit` hook (messages arrive with the owner's next prompt) and a `Stop` hook that
+  blocks the stop once when a message is pending (messages that arrived during a turn are handled
+  before the session goes idle). Both run `scripts/inbox_hook.py`.
+- Both paths claim a message by renaming it into `delivered/`; only the process whose rename
+  succeeds delivers it, so a message is never delivered twice.
+
+## Verification pending on the owner's Mac
+Not run: the implementer worked in a Linux container where `claude` (2.1.348) could not reach
+`platform.claude.com` ("Unable to connect to Anthropic services ... ERR_PROXY_TUNNEL"), and
+there is no VS Code. Nothing in this ADR was tested in VS Code. Steps, in order; paste each
+output here and change the Status:
+
+1. Register once: `claude mcp add --scope user agentflow-inbox -- python3 ~/Projects/agentflow-lab/agentflow/inbox_channel.py`
+2. Terminal: `cd ~/Projects/agentflow-lab && AGENTFLOW_ROLE=planner claude --dangerously-load-development-channels server:agentflow-inbox`.
+   Expect the dim notice "Channels (experimental) messages from server:agentflow-inbox inject
+   directly in this session"; `/mcp` lists `agentflow-inbox` as connected.
+3. Another terminal: `python scripts/agent_send.py --to agentflow-lab/planner "reply with the word pong"`.
+   Expect `← agentflow-inbox: reply with the word pong` within 2 s while idle, then
+   `python scripts/agent_send.py --read-outbox agentflow-lab/planner` prints `pong`.
+   If nothing arrives: restart with `MCP_PROTOCOL_NEGOTIATION=legacy` and with `--debug`, and
+   read `~/.claude/debug/<session-id>.txt`.
+4. VS Code integrated terminal: repeat step 2 there. It is the same CLI, so it should behave as
+   step 2; record it anyway.
+5. VS Code extension panel: open the extension's settings (search "Claude Code") and look for a
+   setting that passes extra command-line arguments to the CLI. If one exists, add
+   `--dangerously-load-development-channels server:agentflow-inbox`, open a new panel session,
+   repeat step 3 and record the setting name and what happened (notice, `/mcp`, event or none).
+   If none exists, write "no such setting in extension version X".
+6. Fallback check in the panel: `python scripts/install_hooks.py --inbox`, open a new panel
+   session, send a message as in step 3, then type any prompt: the message must appear as context
+   and move to `~/.agentflow/inbox/agentflow-lab/<role>/delivered/`.
+7. Dormancy: in a panel session without the flag, `ls ~/.agentflow/inbox/agentflow-lab/<role>/`
+   must still show the message until the hook delivers it (the channel server left it alone).
+
+If step 5 shows the extension loads the channel, VS Code gets live push too and the hook stays
+an optional extra; otherwise the hook is the VS Code path and the guide says so.
+
+## Consequences
+- In a terminal opted in with the flag, a message arrives at once (or at the next turn if busy).
+  In VS Code (until step 5 says otherwise) it arrives with the next prompt or at the end of the
+  current turn; an idle panel is not woken.
+- `claude -p` runs (dispatch) never receive inbox messages; dispatch already passes the hand-off.
+- Inbox messages are a prompt-injection path: only regular files owned by the user, not group-
+  or world-writable, in 0700 folders are delivered; the rest go to `rejected/` with a reason. No
+  network port is opened.

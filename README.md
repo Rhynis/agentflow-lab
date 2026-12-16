@@ -22,6 +22,9 @@ script that hands work from a planner session to a headless implementer.
 - **Headless dispatch.** `scripts/dispatch.py` runs `claude -p` on a hand-off file with an allow
   list and a hard deny list (no merging, no force-push, no `rm -rf`), in the background, and
   returns a JSON report that lists every denied permission. See [docs/DISPATCH.md](docs/DISPATCH.md).
+- **Agent inbox.** `scripts/agent_send.py --to qiki/planner "…"` drops a message that a running
+  session receives: live in a terminal started with the channel flag, with the next prompt in VS
+  Code (hook). Replies come back through an outbox. See [docs/INBOX.md](docs/INBOX.md).
 
 ![The board: the lab on the left, Claude Code and Codex sessions on the right](docs/screenshot.png)
 
@@ -98,15 +101,16 @@ skipped test.
 ## Project layout
 
 ```
-agentflow/            the lab: graph.py, flow.py, llm.py (providers, sessions, tokens), trace.py, fake.py
+agentflow/            the lab: graph.py, flow.py, llm.py (providers, sessions, tokens), trace.py, fake.py;
+                      inbox.py + inbox_channel.py (agent inbox, stdlib only)
 dashboard/server.py   FastAPI app, SSE stream, endpoints
 dashboard/security.py Host/Origin checks and security headers
 dashboard/sessions/   Claude Code and Codex transcript parsers, the file watcher, Markdown export
 dashboard/static/     index.html, css/, js/ (i18n, board, panels, main)
-scripts/              dispatch.py, install_hooks.py, simulate_sessions.py
+scripts/              dispatch.py, install_hooks.py, agent_send.py, inbox_hook.py, simulate_sessions.py
 run.py                the lab from the terminal
 tests/                pytest
-docs/                 DISPATCH.md, adr/, screenshots
+docs/                 DISPATCH.md, INBOX.md, adr/, screenshots
 ```
 
 ## Deployment

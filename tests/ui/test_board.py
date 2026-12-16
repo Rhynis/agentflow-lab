@@ -14,6 +14,7 @@ import pytest
 import uvicorn
 from playwright.sync_api import Page, expect, sync_playwright
 
+from agentflow import inbox
 from dashboard import server
 
 pytestmark = pytest.mark.ui
@@ -45,6 +46,8 @@ def base(tmp_path_factory):
         "timestamp": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         "message": {"content": PROMPT},
     }
+    inbox.register("ui-s1", "acme-api/planner", via="channel")
+    inbox.send("acme-api/planner", "hello", sender="owner")
     server.watcher.ingest(server.watcher.parsers[0], "/p/ui-s1.jsonl", [json.dumps(row).encode()], quiet=False)
     port = _free_port()
     srv = uvicorn.Server(uvicorn.Config(server.app, host="127.0.0.1", port=port, log_level="error"))
@@ -121,6 +124,10 @@ def test_session_shows_and_follow_opens(page):
     expect(session.first).to_be_visible()
     session.first.click()
     expect(page.locator("#pane-follow")).to_contain_text(PROMPT)
+    inbox_line = "inbox acme-api/planner: 1 pending · 0 delivered · 0 rejected"
+    expect(page.locator("#pane-follow")).to_contain_text(inbox_line)
+    page.click('.tabs button[data-pane="sessions"]')
+    expect(page.locator("#slist")).to_contain_text(inbox_line)
 
 
 def test_language_switch(page):
