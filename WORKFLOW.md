@@ -64,10 +64,12 @@ cp .env.example .env   # then edit; never commit .env
 Never run `git stash`, `git checkout` or `git add -A` in the main checkout: another
 session may be using it.
 
-When an implementer stops, it deletes only what can be rebuilt (`.venv`, `.mypy_cache`,
+When an interactive implementer stops, it deletes only what can be rebuilt (`.venv`, `.mypy_cache`,
 `.ruff_cache`, `.pytest_cache`, `__pycache__`) and keeps the sources, which the reviewer
-needs. Implementer sessions never run `git worktree remove` (it is on the dispatch deny
-list). After the merge the owner removes merged worktrees with the sweep from the
+needs. A headless `dispatch.py` job cannot do this (`rm -rf` is on the dispatch deny
+list): it skips the step, writes "worktree not slimmed (headless)" in its report, and the
+owner's sweep handles the worktree after merge. Implementer sessions never run
+`git worktree remove` (also on the deny list). After the merge the owner removes merged worktrees with the sweep from the
 foundation (K2): a worktree is removable only when its PR is merged and it has no
 uncommitted or untracked files; while the PR is open it stays, because review fixes
 happen there.
@@ -93,7 +95,7 @@ does not apply. State on disk:
   released in the same command as the work:
   ```bash
   mkdir /tmp/macmini-ollama.lock && echo "agentflow-lab #<N> $(date)" > /tmp/macmini-ollama.lock/owner \
-    && { <ollama work>; rc=$?; rm -rf /tmp/macmini-ollama.lock; exit $rc; }
+    && { <ollama work>; rc=$?; rm -f /tmp/macmini-ollama.lock/owner; rmdir /tmp/macmini-ollama.lock; exit $rc; }
   ```
   If `mkdir` fails, another session holds the lock: `cat /tmp/macmini-ollama.lock/owner`
   and wait. Never delete another session's lock. The lock is the rule. `BUSY_PATTERN`
@@ -171,8 +173,10 @@ ruff format --check . && ruff check . && mypy && pytest -q --cov && python scrip
   go in the PR body. Real commands, real output; "not measured" for anything unmeasured.
 
 ## When done
-Push, open the PR. Then slim the worktree: delete `.venv` and the caches in it, keep the
-sources. Report to the owner using exactly the implementer frame, then STOP. Never merge.
+Push, open the PR. Then, if you are an interactive session, slim the worktree: delete
+`.venv` and the caches in it, keep the sources. A headless `dispatch.py` job skips this
+step (`rm -rf` is denied) and writes "worktree not slimmed (headless)" in its report.
+Report to the owner using exactly the implementer frame, then STOP. Never merge.
 ```
 
 A fix round uses the same header, with the "Create branch" sentence replaced by:
