@@ -22,7 +22,7 @@ kiểm chứng**; [ADR 6](adr/0006-agent-inbox.md) ghi các bước thử. Trư�
 ## Địa chỉ
 
 - `dự-án/vai-trò`, ví dụ `agentflow-lab/planner`. Dự án là **tên thư mục của bản checkout
-  repository**, không phải tên trên GitHub: repository Qiki (`Rhynis/Gas-Rag-bot`) nằm ở
+  repository**, không phải tên trên GitHub: repository Qiki (`Rhynis/Qiki`) nằm ở
   `~/Projects/Gasbot`, nên planner của nó là `Gasbot/planner`, không phải `qiki/planner`. Worktree
   tính theo repository chính (`.worktrees/i37` của `agentflow-lab` là `agentflow-lab`). Vai trò lấy
   từ `AGENTFLOW_ROLE`, mặc định `implementer`.
@@ -55,6 +55,10 @@ Danh sách phiên trên dashboard hiện địa chỉ của từng phiên cùng 
    Ở cảnh báo "development channels" chọn *I am using this for local development*. Dòng thông báo
    khi khởi động sẽ nói tin từ `server:agentflow-inbox` được đưa thẳng vào phiên. Cờ này không bao
    giờ được ghi vào file cấu hình nào; không bật cờ thì phiên không nhận tin trực tiếp.
+   **Cổng khởi động:** server chưa giao tin nào cho tới khi Claude Code đã liệt kê tool của nó và
+   thêm 3 giây nữa (nếu tool không bao giờ được liệt kê thì bắt đầu sau 15 + 3 giây). Tin gửi trước
+   khi mở phiên vẫn nằm chờ và tới vài giây sau khi phiên mở. Claude Code không xác nhận đã nhận
+   channel event, và một tin đẩy vào ngay lúc vừa kết nối đã bị mất.
 3. VS Code (và làm lưới an toàn cho mọi nơi): cài hook rồi mở phiên mới.
    ```bash
    python scripts/install_hooks.py --inbox --dry-run   # xem trước

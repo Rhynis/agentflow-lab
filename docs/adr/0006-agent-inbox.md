@@ -47,6 +47,17 @@ What the Claude Code docs say (read 2026-12-17: `channels.md`, `channels-referen
   `server:agentflow-inbox` on a channels flag** (read from `ps`), or with
   `AGENTFLOW_INBOX_ACTIVE=1`. Otherwise it stays dormant, so a session that cannot show the
   events never swallows them.
+- **Startup gate.** The first claim waits for Claude Code's first `tools/list` on this server, then
+  3 s more (`GRACE_S`); if no `tools/list` arrives within 15 s (`READY_TIMEOUT_S`), the grace starts
+  anyway. Until then messages stay pending. Reason: on the owner's Mac (Claude Code 2.1.158, head
+  09505c8) a message pending at startup was claimed in the same second as `notifications/initialized`
+  and never shown; channel events have no acknowledgement, so a claim before the session can show
+  the event loses the message. An MCP client lists a server's tools after `initialized`,
+  once it has wired the server into the session, so the first `tools/list` comes later than
+  `initialized` and is a better readiness signal; the grace
+  covers the rest of session startup, and the timeout keeps delivery going if a client never lists
+  tools. This is a heuristic, not a documented readiness signal: the Mac re-run (start a session
+  with one message already pending) checks it.
 - **VS Code = hook fallback until verified.** `python scripts/install_hooks.py --inbox` adds a
   `UserPromptSubmit` hook (messages arrive with the owner's next prompt) and a `Stop` hook that
   blocks the stop once when a message is pending (messages that arrived during a turn are handled
@@ -54,7 +65,14 @@ What the Claude Code docs say (read 2026-12-17: `channels.md`, `channels-referen
 - Both paths claim a message by renaming it into `delivered/`; only the process whose rename
   succeeds delivers it, so a message is never delivered twice.
 
-## Verification pending on the owner's Mac
+## Verification on the owner's Mac
+Run 2026-12-22 on head 09505c8 (Claude Code 2.1.158, terminal): startup notice
+`Listening for channel messages from: server:agentflow-inbox`; live round trip passed (claimed
+within 5 s, reply in `outbox/claude-ai/` 8 s after sending, message written by the claude.ai session
+through the desktop mount accepted); the 0666 file was rejected with
+`group- or world-writable (mode 0666)`. A message pending at startup was lost, which led to the
+startup gate above; that re-run and the VS Code steps (4–7) are still pending.
+
 Not run: the implementer worked in a Linux container where `claude` (2.1.348) could not reach
 `platform.claude.com` ("Unable to connect to Anthropic services ... ERR_PROXY_TUNNEL"), and
 there is no VS Code. Nothing in this ADR was tested in VS Code. Steps, in order; paste each
@@ -94,7 +112,7 @@ an optional extra; otherwise the hook is the VS Code path and the guide says so.
   current turn; an idle panel is not woken.
 - `claude -p` runs (dispatch) never receive inbox messages; dispatch already passes the hand-off.
 - The project part of an address is the **checkout folder name**, not the GitHub repository name
-  (Qiki, `Rhynis/Gas-Rag-bot`, lives in `~/Projects/Gasbot`, so its planner is `Gasbot/planner`),
+  (Qiki, `Rhynis/Qiki`, lives in `~/Projects/Gasbot`, so its planner is `Gasbot/planner`),
   and addresses are case-sensitive. A message to a wrong address waits in an inbox nobody reads.
 - Several sessions can share an address (every implementer of a repo is `<project>/implementer`
   by default). The first to claim a message gets it; the session-id address reaches one session.

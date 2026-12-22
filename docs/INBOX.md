@@ -23,7 +23,7 @@ Code path. An idle VS Code panel is not woken by a message.
 ## Addresses
 
 - `project/role`, e.g. `agentflow-lab/planner`. The project is the **folder name of the
-  repository checkout**, not its GitHub name: the Qiki repository (`Rhynis/Gas-Rag-bot`) is checked
+  repository checkout**, not its GitHub name: the Qiki repository (`Rhynis/Qiki`) is checked
   out at `~/Projects/Gasbot`, so its planner is `Gasbot/planner`, not `qiki/planner`. A worktree
   counts as its main repository (`.worktrees/i37` of `agentflow-lab` is `agentflow-lab`). The role
   is `AGENTFLOW_ROLE`, default `implementer`.
@@ -56,6 +56,10 @@ rejected counts (never message bodies).
    Answer the "development channels" warning with *I am using this for local development*. The
    startup notice then says messages from `server:agentflow-inbox` inject into the session.
    The flag is never written to any config; leave it off and the session receives nothing live.
+   **Startup gate:** the server delivers nothing until Claude Code has listed its tools and 3 more
+   seconds have passed (if the tools are never listed, it starts after 15 + 3 s). A message sent
+   before the session started stays pending and arrives a few seconds after the session opens.
+   Claude Code does not acknowledge channel events, and one pushed right at connect time was lost.
 3. VS Code (and as a backstop everywhere): install the hooks, then open new sessions.
    ```bash
    python scripts/install_hooks.py --inbox --dry-run   # preview

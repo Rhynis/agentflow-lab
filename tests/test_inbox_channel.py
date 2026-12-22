@@ -97,9 +97,25 @@ def test_initialize_declares_the_channel_and_no_permission_relay(server):
     assert [t["name"] for t in tools] == ["reply"]
 
 
+def test_a_message_pending_at_startup_waits_for_the_gate(server, af_home):
+    path = inbox.send("proj/planner", "sent before the session started", sender="claude-ai")
+    server.request("initialize", {})
+    server.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    with pytest.raises(queue.Empty):  # initialized alone does not open the gate
+        server.get(timeout=1.5)
+    assert path.exists()
+    server.request("tools/list")
+    t0 = time.monotonic()
+    event = server.get(timeout=inbox_channel.GRACE_S + 3)
+    assert time.monotonic() - t0 >= inbox_channel.GRACE_S - 0.2  # and then the grace
+    assert event["params"]["content"] == "sent before the session started"
+    assert not path.exists() and (path.parent / "delivered" / path.name).exists()
+
+
 def test_a_dropped_file_becomes_exactly_one_channel_event_and_reply_reaches_the_outbox(server, af_home):
     assert server.request("initialize", {"protocolVersion": "2025-06-18"})["result"]["protocolVersion"] == "2025-06-18"
     server.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    server.request("tools/list")
     path = inbox.send("proj/planner", "reply with the word pong", sender="claude-ai")
     event = server.get()
     assert event == {
@@ -131,21 +147,22 @@ def test_a_dropped_file_becomes_exactly_one_channel_event_and_reply_reaches_the_
 def test_a_0666_file_goes_to_rejected_and_never_reaches_the_session(server, af_home):
     server.request("initialize", {})
     server.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    server.request("tools/list")
     msg = inbox.new_message("owner", "proj/planner", "injected")
     folder = inbox.ensure_dir(inbox.inbox_dir("proj/planner"))
     path = folder / f"{msg['id']}.json"
     path.write_text(json.dumps(msg))
     path.chmod(0o666)
-    assert wait_for((folder / "rejected" / f"{path.name}.reason").exists)
+    assert wait_for((folder / "rejected" / f"{path.name}.reason").exists, timeout=inbox_channel.GRACE_S + 3)
     with pytest.raises(queue.Empty):
         server.get(timeout=1.5)
     assert "rejected" in server.close()
 
 
 # ------------------------------------------------------------------ in-process (counted by coverage)
-def make(af_home, active=True):
+def make(af_home, active=True, gate=(0.0, 0.0)):
     out = io.StringIO()
-    return inbox_channel.InboxChannel("proj/planner", "sess-1", out, active=active), out
+    return inbox_channel.InboxChannel("proj/planner", "sess-1", out, active=active, gate=gate), out
 
 
 def lines(out):
@@ -169,11 +186,29 @@ def test_serve_polls_after_initialized_and_skips_garbage(af_home):
     inbox.send("sess-1", "hi", sender="owner")
     stdin = io.StringIO('not json\n[1]\n{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n')
     ch.serve(stdin)
-    assert [m.get("id") for m in lines(out)] == [1]
+    assert [m.get("id") for m in lines(out)] == [1]  # serve() ended at EOF and stopped the channel
+    assert inbox.counts("sess-1")["pending"] == 1
+    live, live_out = make(af_home)
+    live.start()
+    assert wait_for(lambda: len(lines(live_out)) == 1)
+    live.stop()
+    assert lines(live_out)[0]["params"]["content"] == "hi"
+
+
+def test_gate_waits_for_tools_list_then_grace_and_stop_ends_the_wait(af_home):
+    ch, out = make(af_home, gate=(0.3, 30.0))
+    inbox.send("sess-1", "early", sender="owner")
     ch.start()
-    assert wait_for(lambda: len(lines(out)) == 2)
+    time.sleep(0.5)
+    assert out.getvalue() == "" and inbox.counts("sess-1")["pending"] == 1
+    ch.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    assert wait_for(lambda: "early" in out.getvalue())
     ch.stop()
-    assert lines(out)[1]["params"]["content"] == "hi"
+    waiting, _ = make(af_home, gate=(0.0, 30.0))
+    waiting.start()
+    t0 = time.monotonic()
+    waiting.stop()  # does not hang on the 30 s ready timeout
+    assert time.monotonic() - t0 < 1.0
 
 
 def test_dormant_server_leaves_messages_for_the_hook(af_home, caplog):

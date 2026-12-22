@@ -11,6 +11,12 @@ message as `notifications/claude/channel` with meta {msg_id, from, reply_to}. Th
 to outbox/<sender>/. It never declares `claude/channel/permission`, so nothing that arrives through the
 inbox can answer a permission prompt.
 
+Startup gate: Claude Code does not acknowledge channel events, and an event sent right after
+`notifications/initialized` was lost on the owner's Mac (a message pending at startup was claimed and
+never shown). So the first claim waits until Claude Code has listed this server's tools (its first
+`tools/list`) and then GRACE_S more; if no `tools/list` comes within READY_TIMEOUT_S, it starts anyway.
+Messages stay pending in the inbox until then.
+
 A session that has this server configured but was not started with the channel flag drops channel
 events silently, so the server only claims messages when its parent `claude` process was started with
 `server:agentflow-inbox` on a channels flag (or AGENTFLOW_INBOX_ACTIVE=1). Otherwise it stays dormant and
@@ -40,6 +46,8 @@ logger = logging.getLogger("agentflow.inbox_channel")
 NAME = "agentflow-inbox"
 VERSION = "0.1.0"
 POLL_S = 1.0
+GRACE_S = 3.0  # after the first tools/list, before the first claim
+READY_TIMEOUT_S = 15.0  # start the grace anyway if Claude Code never lists the tools
 # Revisions this server speaks. 2026-07-28 is left out on purpose: Claude Code does not register a
 # channel server that negotiates it (docs: mcp.md, "Push messages with channels").
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -95,13 +103,22 @@ def channel_event(msg: inbox.Message) -> dict[str, Any]:
 class InboxChannel:
     """One channel server: answers JSON-RPC requests and pushes inbox messages."""
 
-    def __init__(self, address: str, session_id: str | None, out: IO[str], active: bool = True) -> None:
-        """Serve the inbox of address (and of session_id, if given), writing JSON-RPC to out."""
+    def __init__(
+        self,
+        address: str,
+        session_id: str | None,
+        out: IO[str],
+        active: bool = True,
+        gate: tuple[float, float] = (GRACE_S, READY_TIMEOUT_S),
+    ) -> None:
+        """Serve the inbox of address (and of session_id, if given), writing JSON-RPC to out; gate = (grace, ready timeout)."""
         self.addresses = [address] + ([session_id] if session_id and inbox.is_address(session_id) else [])
         self.address, self.out, self.active = address, out, active
         self.senders: dict[str, str] = {}  # msg_id -> sender, for messages this server delivered
         self._lock = threading.Lock()
         self._stop = threading.Event()
+        self._listed = threading.Event()  # set by the first tools/list: Claude Code has the server wired up
+        self.gate = gate
         self._thread: threading.Thread | None = None
 
     def write(self, obj: dict[str, Any]) -> None:
@@ -121,6 +138,10 @@ class InboxChannel:
         return n
 
     def _watch(self) -> None:
+        grace, ready_timeout = self.gate
+        self._listed.wait(ready_timeout)
+        if self._stop.wait(grace):
+            return
         while True:
             try:
                 self.poll()
@@ -141,6 +162,7 @@ class InboxChannel:
     def stop(self) -> None:
         """Stop polling."""
         self._stop.set()
+        self._listed.set()  # wake a thread still waiting at the startup gate
         if self._thread:
             self._thread.join(timeout=2 * POLL_S)
 
@@ -153,6 +175,11 @@ class InboxChannel:
             "serverInfo": {"name": NAME, "version": VERSION},
             "instructions": INSTRUCTIONS,
         }
+
+    def list_tools(self, _params: dict[str, Any]) -> dict[str, Any]:
+        """Answer tools/list and open the first half of the startup gate."""
+        self._listed.set()
+        return {"tools": [REPLY_TOOL]}
 
     def call_tool(self, params: dict[str, Any]) -> dict[str, Any]:
         """Run the reply tool."""
@@ -178,7 +205,7 @@ class InboxChannel:
         handlers = {
             "initialize": self.initialize,
             "ping": lambda _p: {},
-            "tools/list": lambda _p: {"tools": [REPLY_TOOL]},
+            "tools/list": self.list_tools,
             "tools/call": self.call_tool,
         }
         handler = handlers.get(str(method))
