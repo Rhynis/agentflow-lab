@@ -1,7 +1,10 @@
 import os
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -14,7 +17,17 @@ os.environ["DEFAULT_MODEL"] = "fake:demo"
 os.environ["CLAUDE_PROJECTS_DIR"] = str(_tmp / "claude")
 os.environ["CODEX_SESSIONS_DIR"] = str(_tmp / "codex")
 os.environ["AGENTFLOW_SIM_DIR"] = str(_tmp / "sim")
-for k in ("PLANNER_MODEL", "CODER_MODEL", "REVIEWER_MODEL", "BUSY_PATTERN"):
+os.environ["AGENTFLOW_HOME"] = str(_tmp / "agentflow-home")  # agent inbox: never ~/.agentflow
+for k in (
+    "PLANNER_MODEL",
+    "CODER_MODEL",
+    "REVIEWER_MODEL",
+    "BUSY_PATTERN",
+    "AGENTFLOW_ROLE",
+    "AGENTFLOW_FROM",
+    "AGENTFLOW_INBOX_ACTIVE",
+    "CLAUDE_CODE_SESSION_ID",
+):
     os.environ.pop(k, None)
 
 
@@ -24,3 +37,23 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
     if os.getenv("CI") and skipped:
         terminalreporter.write_line(f"no-skip guard: {len(skipped)} test(s) skipped in CI", red=True)
         terminalreporter._session.exitstatus = 1
+
+
+@pytest.fixture
+def af_home(tmp_path, monkeypatch):
+    """A fresh AGENTFLOW_HOME for one test (agent inbox)."""
+    home = tmp_path / "af"
+    monkeypatch.setenv("AGENTFLOW_HOME", str(home))
+    return home
+
+
+@pytest.fixture
+def git_repo(tmp_path):
+    """A git repository named 'proj' with one commit and a worktree in proj/.worktrees/i37."""
+    repo = tmp_path / "proj"
+    repo.mkdir()
+    git = ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "init.defaultBranch=main"]
+    subprocess.run([*git, "init", "-q"], cwd=repo, check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "init"], cwd=repo, check=True)
+    subprocess.run([*git, "worktree", "add", "-q", ".worktrees/i37", "-b", "feat-x"], cwd=repo, check=True)
+    return repo

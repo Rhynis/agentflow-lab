@@ -8,11 +8,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from agentflow import inbox
+
 Activity = dict[str, Any]
 
 RECENT_ACTIVITY = 600
 SUMMARY_CHARS = 120
 TITLE_CHARS = 90
+INBOX_TTL_S = 2.0  # public() runs on every event; the inbox folders are read at most this often
 GENERIC_LEAVES = ("backend", "frontend", "src", "app", "api", "web", "server", "client")
 WORKTREE_RE = re.compile(r"/([^/]+)/(?:\.worktrees|\.claude/worktrees|\.codex/worktrees|worktrees)/([^/]+)")
 
@@ -94,6 +97,7 @@ class Session:
         self.recent: deque[Activity] = deque(maxlen=RECENT_ACTIVITY)
         self.tok = {"in": 0, "out": 0, "cache_read": 0, "turns": 0}
         self._msg_usage: dict[str, tuple[int, int, int]] = {}
+        self._inbox: tuple[float, dict[str, Any] | None] = (float("-inf"), None)
 
     def set_cwd(self, cwd: str | None) -> None:
         """Update the working directory and the project/worktree names derived from it."""
@@ -140,6 +144,13 @@ class Session:
         self.tok["out"] += new[1] - old[1]
         self.tok["cache_read"] += new[2] - old[2]
 
+    def inbox(self) -> dict[str, Any] | None:
+        """Return this session's inbox address and counts (agentflow/inbox.py), cached for INBOX_TTL_S."""
+        now = time.monotonic()
+        if now - self._inbox[0] >= INBOX_TTL_S:
+            self._inbox = (now, inbox.status(self.id))
+        return self._inbox[1]
+
     def public(self) -> dict[str, Any]:
         """Return the JSON-serialisable view sent to the browser."""
         return {
@@ -163,4 +174,5 @@ class Session:
             "usage": dict(self.tok),
             "tools": dict(self.tools),
             "errors": self.errors,
+            "inbox": self.inbox(),
         }
