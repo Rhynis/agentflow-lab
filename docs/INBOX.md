@@ -2,7 +2,7 @@
 
 [Tiếng Việt](INBOX.vi.md)
 
-Instead of pasting "tell the Qiki planner that…" from one session into another, any process on
+Instead of pasting "tell the Gasbot planner that…" from one session into another, any process on
 the Mac drops a message addressed to a project and role; the session at that address receives it.
 Messages are JSON files under `~/.agentflow` (`AGENTFLOW_HOME` moves it). Nothing listens on a
 network port.
@@ -22,10 +22,20 @@ Code path. An idle VS Code panel is not woken by a message.
 
 ## Addresses
 
-- `project/role`, e.g. `qiki/planner`. The project is the git repository name of the session's
-  folder; a worktree counts as its main repository (`.worktrees/i37` of `agentflow-lab` is
-  `agentflow-lab`). The role is `AGENTFLOW_ROLE`, default `implementer`.
+- `project/role`, e.g. `agentflow-lab/planner`. The project is the **folder name of the
+  repository checkout**, not its GitHub name: the Qiki repository (`Rhynis/Gas-Rag-bot`) is checked
+  out at `~/Projects/Gasbot`, so its planner is `Gasbot/planner`, not `qiki/planner`. A worktree
+  counts as its main repository (`.worktrees/i37` of `agentflow-lab` is `agentflow-lab`). The role
+  is `AGENTFLOW_ROLE`, default `implementer`.
 - A Claude Code session id, for one specific session.
+
+Addresses are **case-sensitive**: `gasbot/planner` is a different inbox from `Gasbot/planner`, and
+a message sent there waits forever. The dashboard shows the exact address of each session.
+
+**Several sessions can share one address.** Every implementer in a repository is
+`<project>/implementer` unless its role is set, so two implementers in the same repo listen on the
+same inbox. The first session to claim a message gets it and no other session sees it. To reach one
+specific session, send to its session id (shown in the dashboard), or give each session its own role.
 
 The dashboard's session list shows each session's address and its pending, delivered and
 rejected counts (never message bodies).
@@ -40,7 +50,7 @@ rejected counts (never message bodies).
    and stays dormant everywhere else so those sessions do not swallow messages.
 2. Start a session that should receive, **opting in per session**:
    ```bash
-   cd ~/Projects/qiki
+   cd ~/Projects/Gasbot             # address: Gasbot/planner
    AGENTFLOW_ROLE=planner claude --dangerously-load-development-channels server:agentflow-inbox
    ```
    Answer the "development channels" warning with *I am using this for local development*. The
@@ -51,15 +61,22 @@ rejected counts (never message bodies).
    python scripts/install_hooks.py --inbox --dry-run   # preview
    python scripts/install_hooks.py --inbox             # backs up ~/.claude/settings.json first
    ```
-   Set the role for a panel session through the environment VS Code was started from
-   (`AGENTFLOW_ROLE=planner code .`); without it the address is `<project>/implementer`.
+   Without a role the panel session's address is `<project>/implementer`. Two ways to set one:
+   - The extension's **Environment Variables** setting (`claudeCode.environmentVariables`, a list of
+     `{name, value}` objects) sets variables for chat panel sessions; the hooks they run inherit
+     them. For example, in a workspace's settings:
+     `"claudeCode.environmentVariables": [{"name": "AGENTFLOW_ROLE", "value": "planner"}]`.
+     Open a new panel session afterwards.
+   - Start VS Code from a shell with the variable set: **quit VS Code first** (Cmd+Q), then
+     `AGENTFLOW_ROLE=planner code ~/Projects/Gasbot`. If VS Code is already running, `code` hands the
+     folder to the running instance, whose environment does not change, and the role is not set.
 
 ## Send and read replies
 
 ```bash
-python scripts/agent_send.py --to qiki/planner "Phase 3.4 is merged; plan 4.1"
-echo "long text" | python scripts/agent_send.py --to qiki/planner --from claude-ai
-python scripts/agent_send.py --read-outbox qiki/planner     # replies sent by it or addressed to it
+python scripts/agent_send.py --to Gasbot/planner "Phase 3.4 is merged; plan 4.1"
+echo "long text" | python scripts/agent_send.py --to Gasbot/planner --from claude-ai
+python scripts/agent_send.py --read-outbox Gasbot/planner   # replies sent by it or addressed to it
 ```
 
 `--from` defaults to `AGENTFLOW_FROM`, then `owner`. In a terminal session the message appears as

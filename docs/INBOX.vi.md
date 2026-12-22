@@ -2,7 +2,7 @@
 
 [English](INBOX.md)
 
-Thay vì chép tay "nhắn planner Qiki rằng…" từ phiên này sang phiên khác, mọi tiến trình trên Mac
+Thay vì chép tay "nhắn planner Gasbot rằng…" từ phiên này sang phiên khác, mọi tiến trình trên Mac
 có thể thả một tin gửi tới một dự án và vai trò; phiên đang ở địa chỉ đó sẽ nhận. Tin nhắn là các
 file JSON trong `~/.agentflow` (đổi chỗ bằng `AGENTFLOW_HOME`). Không mở cổng mạng nào.
 
@@ -21,10 +21,20 @@ kiểm chứng**; [ADR 6](adr/0006-agent-inbox.md) ghi các bước thử. Trư�
 
 ## Địa chỉ
 
-- `dự-án/vai-trò`, ví dụ `qiki/planner`. Dự án là tên git repository chứa thư mục của phiên;
-  worktree tính theo repository chính (`.worktrees/i37` của `agentflow-lab` là `agentflow-lab`).
-  Vai trò lấy từ `AGENTFLOW_ROLE`, mặc định `implementer`.
+- `dự-án/vai-trò`, ví dụ `agentflow-lab/planner`. Dự án là **tên thư mục của bản checkout
+  repository**, không phải tên trên GitHub: repository Qiki (`Rhynis/Gas-Rag-bot`) nằm ở
+  `~/Projects/Gasbot`, nên planner của nó là `Gasbot/planner`, không phải `qiki/planner`. Worktree
+  tính theo repository chính (`.worktrees/i37` của `agentflow-lab` là `agentflow-lab`). Vai trò lấy
+  từ `AGENTFLOW_ROLE`, mặc định `implementer`.
 - Một session id của Claude Code, để nhắn đúng một phiên.
+
+Địa chỉ **phân biệt chữ hoa, chữ thường**: `gasbot/planner` là một hộp thư khác với
+`Gasbot/planner`, tin gửi vào đó sẽ nằm chờ mãi. Dashboard hiện đúng địa chỉ của từng phiên.
+
+**Nhiều phiên có thể dùng chung một địa chỉ.** Mọi implementer trong một repository đều là
+`<dự-án>/implementer` nếu không đặt vai trò, nên hai implementer cùng repo nghe chung một hộp thư.
+Phiên nào nhận trước thì được tin, phiên kia không thấy tin đó. Muốn nhắn đúng một phiên, gửi tới
+session id của phiên đó (xem trên dashboard), hoặc đặt cho mỗi phiên một vai trò riêng.
 
 Danh sách phiên trên dashboard hiện địa chỉ của từng phiên cùng số tin chờ, đã giao và bị từ chối
 (không bao giờ hiện nội dung tin).
@@ -39,7 +49,7 @@ Danh sách phiên trên dashboard hiện địa chỉ của từng phiên cùng 
    khác nó đứng yên để không "nuốt" mất tin.
 2. Mở phiên cần nhận tin, **bật riêng cho từng phiên**:
    ```bash
-   cd ~/Projects/qiki
+   cd ~/Projects/Gasbot             # địa chỉ: Gasbot/planner
    AGENTFLOW_ROLE=planner claude --dangerously-load-development-channels server:agentflow-inbox
    ```
    Ở cảnh báo "development channels" chọn *I am using this for local development*. Dòng thông báo
@@ -50,15 +60,22 @@ Danh sách phiên trên dashboard hiện địa chỉ của từng phiên cùng 
    python scripts/install_hooks.py --inbox --dry-run   # xem trước
    python scripts/install_hooks.py --inbox             # sao lưu ~/.claude/settings.json trước khi ghi
    ```
-   Vai trò của phiên trong khung VS Code lấy từ môi trường lúc mở VS Code
-   (`AGENTFLOW_ROLE=planner code .`); không đặt thì địa chỉ là `<dự-án>/implementer`.
+   Không đặt vai trò thì địa chỉ của phiên trong khung VS Code là `<dự-án>/implementer`. Có hai cách đặt:
+   - Setting **Environment Variables** của extension (`claudeCode.environmentVariables`, danh sách các
+     object `{name, value}`) đặt biến môi trường cho các phiên trong khung chat; hook do phiên chạy
+     cũng nhận các biến đó. Ví dụ, trong settings của workspace:
+     `"claudeCode.environmentVariables": [{"name": "AGENTFLOW_ROLE", "value": "planner"}]`.
+     Sau đó mở một phiên mới trong khung chat.
+   - Mở VS Code từ shell có đặt biến: **thoát hẳn VS Code trước** (Cmd+Q), rồi chạy
+     `AGENTFLOW_ROLE=planner code ~/Projects/Gasbot`. Nếu VS Code đang chạy, lệnh `code` chỉ chuyển thư
+     mục cho cửa sổ đang chạy, môi trường của nó không đổi, nên vai trò không được đặt.
 
 ## Gửi tin và đọc trả lời
 
 ```bash
-python scripts/agent_send.py --to qiki/planner "Phase 3.4 đã merge; lên kế hoạch 4.1"
-echo "nội dung dài" | python scripts/agent_send.py --to qiki/planner --from claude-ai
-python scripts/agent_send.py --read-outbox qiki/planner     # trả lời do nó gửi hoặc gửi tới nó
+python scripts/agent_send.py --to Gasbot/planner "Phase 3.4 đã merge; lên kế hoạch 4.1"
+echo "nội dung dài" | python scripts/agent_send.py --to Gasbot/planner --from claude-ai
+python scripts/agent_send.py --read-outbox Gasbot/planner   # trả lời do nó gửi hoặc gửi tới nó
 ```
 
 `--from` mặc định lấy `AGENTFLOW_FROM`, sau đó là `owner`. Trong phiên terminal, tin hiện thành

@@ -22,7 +22,7 @@ script that hands work from a planner session to a headless implementer.
 - **Headless dispatch.** `scripts/dispatch.py` runs `claude -p` on a hand-off file with an allow
   list and a hard deny list (no merging, no force-push, no `rm -rf`), in the background, and
   returns a JSON report that lists every denied permission. See [docs/DISPATCH.md](docs/DISPATCH.md).
-- **Agent inbox.** `scripts/agent_send.py --to qiki/planner "…"` drops a message that a running
+- **Agent inbox.** `scripts/agent_send.py --to Gasbot/planner "…"` drops a message that a running
   session receives: live in a terminal started with the channel flag, with the next prompt in VS
   Code (hook). Replies come back through an outbox. See [docs/INBOX.md](docs/INBOX.md).
 

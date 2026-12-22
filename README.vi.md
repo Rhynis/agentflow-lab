@@ -22,7 +22,7 @@ chạy headless.
 - **Giao việc headless.** `scripts/dispatch.py` chạy `claude -p` trên một file handoff với danh sách
   lệnh được phép và danh sách cấm cứng (không merge, không force-push, không `rm -rf`), chạy nền, và
   trả về báo cáo JSON liệt kê mọi quyền bị từ chối. Xem [docs/DISPATCH.vi.md](docs/DISPATCH.vi.md).
-- **Hộp thư agent.** `scripts/agent_send.py --to qiki/planner "…"` thả một tin để phiên đang chạy
+- **Hộp thư agent.** `scripts/agent_send.py --to Gasbot/planner "…"` thả một tin để phiên đang chạy
   nhận: ngay lập tức trong terminal mở kèm cờ channel, cùng prompt kế tiếp trong VS Code (hook).
   Trả lời quay về qua outbox. Xem [docs/INBOX.vi.md](docs/INBOX.vi.md).
 

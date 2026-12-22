@@ -71,11 +71,14 @@ output here and change the Status:
    read `~/.claude/debug/<session-id>.txt`.
 4. VS Code integrated terminal: repeat step 2 there. It is the same CLI, so it should behave as
    step 2; record it anyway.
-5. VS Code extension panel: open the extension's settings (search "Claude Code") and look for a
-   setting that passes extra command-line arguments to the CLI. If one exists, add
-   `--dangerously-load-development-channels server:agentflow-inbox`, open a new panel session,
-   repeat step 3 and record the setting name and what happened (notice, `/mcp`, event or none).
-   If none exists, write "no such setting in extension version X".
+5. VS Code extension panel. The extension settings page (`vs-code-settings.md`, read 2026-12-22)
+   lists no setting for extra command-line arguments. The only launch hook is
+   `claudeCode.claudeProcessWrapper`, an executable that receives the bundled binary path as its
+   first argument. To try it: point it at a small script that runs
+   `exec "$@" --dangerously-load-development-channels server:agentflow-inbox`, open a new panel
+   session, repeat step 3, and record what happened (notice, `/mcp`, event, or an error because
+   the development-channel confirmation dialog cannot be shown in the panel). Remove the setting
+   afterwards.
 6. Fallback check in the panel: `python scripts/install_hooks.py --inbox`, open a new panel
    session, send a message as in step 3, then type any prompt: the message must appear as context
    and move to `~/.agentflow/inbox/agentflow-lab/<role>/delivered/`.
@@ -90,6 +93,15 @@ an optional extra; otherwise the hook is the VS Code path and the guide says so.
   In VS Code (until step 5 says otherwise) it arrives with the next prompt or at the end of the
   current turn; an idle panel is not woken.
 - `claude -p` runs (dispatch) never receive inbox messages; dispatch already passes the hand-off.
+- The project part of an address is the **checkout folder name**, not the GitHub repository name
+  (Qiki, `Rhynis/Gas-Rag-bot`, lives in `~/Projects/Gasbot`, so its planner is `Gasbot/planner`),
+  and addresses are case-sensitive. A message to a wrong address waits in an inbox nobody reads.
+- Several sessions can share an address (every implementer of a repo is `<project>/implementer`
+  by default). The first to claim a message gets it; the session-id address reaches one session.
+- A panel session's role comes from its environment: the extension's `claudeCode.environmentVariables`
+  setting, or VS Code started from a shell with `AGENTFLOW_ROLE` set. `AGENTFLOW_ROLE=planner code .`
+  does nothing while VS Code is already running, because `code` hands the folder to the running
+  instance.
 - Inbox messages are a prompt-injection path: only regular files owned by the user, not group-
   or world-writable, in 0700 folders are delivered; the rest go to `rejected/` with a reason. No
   network port is opened.
