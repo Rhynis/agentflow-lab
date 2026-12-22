@@ -7,7 +7,8 @@ Layout under AGENTFLOW_HOME (default ~/.agentflow); every folder is created with
   inbox/<address>/delivered/         delivered messages (the rename into it is the claim)
   inbox/<address>/rejected/          refused files, each with a <name>.reason file
   outbox/<address>/<id>.json         replies addressed to <address>
-  sessions/<session-id>.json         the address a running session listens on (read by the dashboard)
+  sessions/<session-id>.json         the session card: the address a session listens on and more
+                                     (agentflow/session_card.py; read by the dashboard)
 
 Stdlib only, Python 3.9+: scripts/agent_send.py and scripts/inbox_hook.py import it without the venv
 (a hook may run under macOS's /usr/bin/python3).
@@ -244,16 +245,15 @@ def counts(address: str) -> dict[str, int]:
 
 
 def register(session_id: str, address: str, via: str) -> None:
-    """Record which address a session listens on, so the dashboard can show it."""
+    """Record which address a session listens on, in its session card (agentflow/session_card.py).
+
+    The card also keeps the pre-card names `address` and `via` for one release, so older readers work.
+    """
+    from agentflow import session_card  # imported here: session_card imports this module
+
     parse_address(session_id)
-    data = {"session_id": session_id, "address": address, "via": via, "pid": os.getpid(), "updated": _now()}
-    path = home() / "sessions" / f"{session_id}.json"
-    try:
-        current = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        current = {}
-    if current.get("address") != address or current.get("via") != via:
-        write_atomic(path.parent, path.name, data)
+    role = address.split("/")[1] if "/" in address else None
+    session_card.update(session_id, inbox_address=address, inbox_via=via, address=address, via=via, role=role)
 
 
 def status(session_id: str) -> dict[str, Any] | None:
@@ -264,7 +264,8 @@ def status(session_id: str) -> dict[str, Any] | None:
         reg = json.loads((home() / "sessions" / f"{session_id}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         reg = {}
-    address = reg.get("address") if is_address(reg.get("address")) else None
+    stored = reg.get("inbox_address") or reg.get("address")  # "address": cards written before #40
+    address = stored if is_address(stored) else None
     if address is None and not inbox_dir(session_id).is_dir():
         return None
     total = counts(session_id)
