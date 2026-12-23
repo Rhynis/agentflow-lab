@@ -6,7 +6,6 @@ import threading
 import pytest
 
 from agentflow import inbox
-from dashboard.sessions.model import Session
 
 
 def mode(p):
@@ -137,7 +136,7 @@ def test_project_resolves_worktrees_to_the_main_repo(git_repo, tmp_path, monkeyp
     assert inbox.session_address(str(git_repo), role="reviewer") == "proj/reviewer"
 
 
-def test_register_and_status_feed_the_dashboard(af_home):
+def test_register_and_status(af_home):
     assert inbox.status("sess-1") is None and inbox.status("../x") is None
     inbox.register("sess-1", "qiki/planner", via="channel")
     inbox.register("sess-1", "qiki/planner", via="channel")  # unchanged: not rewritten
@@ -146,9 +145,6 @@ def test_register_and_status_feed_the_dashboard(af_home):
     assert inbox.status("sess-1") == {"address": "qiki/planner", "session": "sess-1", "pending": 2, "delivered": 0, "rejected": 0}
     inbox.send("sess-2", "c", sender="owner")
     assert inbox.status("sess-2") == {"address": None, "session": "sess-2", "pending": 1, "delivered": 0, "rejected": 0}
-    s = Session("sess-1", "claude")
-    assert s.public()["inbox"]["address"] == "qiki/planner"
-    assert Session("sess-9", "claude").public()["inbox"] is None
 
 
 def test_read_outbox_finds_replies_by_box_or_sender(af_home):

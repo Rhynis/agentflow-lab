@@ -1,0 +1,179 @@
+{
+  "total_count": 5,
+  "jobs": [
+    {
+      "id": 147596497909,
+      "name": "checks (ubuntu-latest, 3.13)",
+      "status": "completed",
+      "conclusion": "failure",
+      "runner_name": "GitHub Actions 1000004608",
+      "run_attempt": 1,
+      "started_at": "2026-12-08T15:58:06Z",
+      "completed_at": "2026-12-08T15:58:42Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/setup-python@v5",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run pip install -r requirements-dev.txt",
+          "conclusion": "success"
+        },
+        {
+          "name": "Format",
+          "conclusion": "failure"
+        },
+        {
+          "name": "Lint",
+          "conclusion": "failure"
+        },
+        {
+          "name": "Type-check",
+          "conclusion": "failure"
+        },
+        {
+          "name": "Tests + coverage (fails under 80%, fails on any skip)",
+          "conclusion": "failure"
+        },
+        {
+          "name": "Dependency audit",
+          "conclusion": "failure"
+        },
+        {
+          "name": "Post Run actions/setup-python@v5",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 147596498347,
+      "name": "checks (macos-latest, 3.13)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "runner_name": "",
+      "run_attempt": 1,
+      "started_at": "2026-12-08T15:58:04Z",
+      "completed_at": "2026-12-08T16:13:05Z",
+      "steps": []
+    },
+    {
+      "id": 147596498448,
+      "name": "checks (macos-latest, 3.11)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "runner_name": "",
+      "run_attempt": 1,
+      "started_at": "2026-12-08T15:58:04Z",
+      "completed_at": "2026-12-08T16:13:05Z",
+      "steps": []
+    },
+    {
+      "id": 147596498734,
+      "name": "secrets",
+      "status": "completed",
+      "conclusion": "failure",
+      "runner_name": "GitHub Actions 1000004609",
+      "run_attempt": 1,
+      "started_at": "2026-12-08T15:58:06Z",
+      "completed_at": "2026-12-08T15:58:13Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run gitleaks/gitleaks-action@v2",
+          "conclusion": "failure"
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 147596499083,
+      "name": "checks (ubuntu-latest, 3.11)",
+      "status": "completed",
+      "conclusion": "failure",
+      "runner_name": "GitHub Actions 1000004610",
+      "run_attempt": 1,
+      "started_at": "2026-12-08T15:58:05Z",
+      "completed_at": "2026-12-08T15:58:43Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/setup-python@v5",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run pip install -r requirements-dev.txt",
+          "conclusion": "success"
+        },
+        {
+          "name": "Format",
+          "conclusion": "failure"
+        },
+        {
+          "name": "Lint",
+          "conclusion": "failure"
+        },
+        {
+          "name": "Type-check",
+          "conclusion": "failure"
+        },
+        {
+          "name": "Tests + coverage (fails under 80%, fails on any skip)",
+          "conclusion": "failure"
+        },
+        {
+          "name": "Dependency audit",
+          "conclusion": "failure"
+        },
+        {
+          "name": "Post Run actions/setup-python@v5",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    }
+  ]
+}
