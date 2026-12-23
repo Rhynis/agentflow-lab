@@ -23,7 +23,7 @@ import os
 import secrets
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -54,6 +54,7 @@ FIELDS = (
     "ended",
     "end_reason",
     "transcript_path",
+    "project_dir",
 )
 # Written by the inbox before cards existed (#38). Still written and read for one release.
 LEGACY = {"address": "inbox_address", "via": "inbox_via"}
@@ -292,6 +293,43 @@ def _context_tokens(usage: Any) -> int | None:
         return None
     keys = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
     return sum(v for v in (usage.get(k) for k in keys) if isinstance(v, int)) or None
+
+
+def _first_cwd(transcript_path: Any, max_bytes: int = MAX_BYTES) -> str | None:
+    """Return the `cwd` of the first transcript row that has one: the folder the session started in."""
+    if not isinstance(transcript_path, str) or not transcript_path:
+        return None
+    try:
+        with open(transcript_path, "rb") as f:
+            head = f.read(max_bytes)
+    except OSError:
+        return None
+    for line in head.split(b"\n"):
+        try:
+            row = json.loads(line)
+        except (UnicodeDecodeError, ValueError):
+            continue
+        if isinstance(row, dict) and isinstance(row.get("cwd"), str) and row["cwd"]:
+            return str(row["cwd"])
+    return None
+
+
+def project_dir(data: Mapping[str, Any], env: Mapping[str, str], card: Mapping[str, Any]) -> str | None:
+    """Return the folder a session started in; project, worktree and inbox address are named after it.
+
+    Order: $CLAUDE_PROJECT_DIR (set for command hooks: "the directory the session started in", unchanged
+    when Claude runs `cd`), the card's stored project_dir, the first `cwd` in the transcript, then the
+    input's `cwd`. The current `cwd` follows Claude (`cd`, a scratchpad), so it is only the last resort.
+    """
+    for candidate in (
+        env.get("CLAUDE_PROJECT_DIR"),
+        card.get("project_dir"),
+        _first_cwd(data.get("transcript_path")),
+        data.get("cwd"),
+    ):
+        if isinstance(candidate, str) and candidate:
+            return candidate
+    return None
 
 
 def transcript_facts(path: str, max_bytes: int = TAIL_BYTES) -> Card:

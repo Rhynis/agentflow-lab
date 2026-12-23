@@ -120,6 +120,52 @@ def test_session_end_marks_ended_and_a_new_start_reopens(git_repo, af_home, tmp_
     assert card["ended"] is None and card["end_reason"] is None and card["started"] == session_card.iso(T0)
 
 
+def test_project_and_address_stay_with_the_launch_folder_when_cwd_moves(git_repo, af_home, tmp_path):
+    from agentflow import inbox
+
+    inbox_hook = load("inbox_hook")
+    scratch = tmp_path / "scratchpad"
+    scratch.mkdir()
+    tpath = transcript(tmp_path)
+    start = git_repo / ".worktrees" / "i37"
+    hook.run(event("SessionStart", start, tpath, source="startup"), env={}, now=T0)
+    hook.run(event("Stop", scratch, tpath, model="m"), env={}, now=T0 + 1)
+    card = session_card.read("sess-c")
+    assert (card["project"], card["worktree"], card["project_dir"]) == ("proj", "i37", str(start))
+    assert card["cwd"] == str(scratch) and card["branch"] == "main"  # cwd moves; a non-git cwd: transcript gitBranch
+    inbox.send("proj/implementer", "still reachable", sender="owner")
+    out = inbox_hook.run(event("UserPromptSubmit", scratch, tpath))
+    assert "still reachable" in out["hookSpecificOutput"]["additionalContext"]
+    assert session_card.read("sess-c")["inbox_address"] == "proj/implementer"
+
+
+def test_claude_project_dir_wins_over_cwd_and_repairs_old_cards(git_repo, af_home, tmp_path, monkeypatch):
+    inbox_hook = load("inbox_hook")
+    scratch = tmp_path / "scratchpad"
+    scratch.mkdir()
+    tpath = transcript(tmp_path)
+    # a card written before this fix: named after the scratchpad, no project_dir
+    session_card.update("sess-c", project="scratchpad", inbox_address="scratchpad/implementer", cwd=str(scratch), now=T0)
+    hook.run(event("Stop", scratch, tpath), env={"CLAUDE_PROJECT_DIR": str(git_repo)}, now=T0 + 1)
+    card = session_card.read("sess-c")
+    assert (card["project"], card["worktree"], card["project_dir"]) == ("proj", None, str(git_repo))
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(git_repo))
+    inbox_hook.run(event("UserPromptSubmit", scratch, tpath))
+    assert session_card.read("sess-c")["inbox_address"] == "proj/implementer"
+
+
+def test_without_the_env_the_transcript_names_the_launch_folder(git_repo, af_home, tmp_path):
+    scratch = tmp_path / "scratchpad"
+    scratch.mkdir()
+    tpath = tmp_path / "t.jsonl"
+    rows = [{"type": "user", "cwd": str(git_repo), "message": {}}, {"type": "assistant", "cwd": str(scratch), "message": {}}]
+    tpath.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    session_card.update("sess-c", project="scratchpad", cwd=str(scratch), now=T0)
+    hook.run(event("Stop", scratch, tpath), env={}, now=T0 + 1)
+    assert session_card.read("sess-c")["project"] == "proj"
+    assert session_card.project_dir({"cwd": "/x"}, {}, {}) == "/x" and session_card.project_dir({}, {}, {}) is None
+
+
 def test_other_events_and_bad_ids_are_ignored(git_repo, af_home, tmp_path):
     tpath = transcript(tmp_path)
     assert not hook.run(event("Notification", git_repo, tpath), env={})

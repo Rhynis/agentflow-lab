@@ -9,7 +9,8 @@ Inside a subagent (`agent_id` present) model, effort and context window belong t
 skipped. Effort falls back to $CLAUDE_EFFORT, which the docs say holds the same level.
 From the transcript tail (SessionStart and UserPromptSubmit while still unknown, every Stop):
 entrypoint -> surface, version, gitBranch, and the last assistant usage -> context_used_pct.
-The role is AGENTFLOW_ROLE (docs/INBOX.md). Project, worktree and branch come from git, only when cwd changes.
+The role is AGENTFLOW_ROLE (docs/INBOX.md). Project and worktree come from git in the launch folder
+($CLAUDE_PROJECT_DIR, see session_card.project_dir), never from a later cwd; the branch follows cwd.
 Stdlib only, Python 3.9+.
 """
 
@@ -77,8 +78,11 @@ def run(data: Mapping[str, Any], env: Mapping[str, str] | None = None, now: floa
         window = fields["context_window_size"] or card.get("context_window_size")
         fields["context_used_pct"] = session_card.context_pct(facts.pop("context_tokens", None), window)
         fields.update({k: v for k, v in facts.items() if v})
-    if fields["cwd"] and fields["cwd"] != card.get("cwd"):  # live git beats the transcript's older gitBranch
-        fields.update(session_card.git_facts(fields["cwd"]))
+    launch = session_card.project_dir(data, env, card)
+    if launch and launch != card.get("project_dir"):  # project and worktree never follow a later `cd`
+        fields.update(session_card.git_facts(launch), project_dir=launch)
+    if fields["cwd"] and fields["cwd"] != card.get("cwd"):  # the branch does; live git beats the transcript
+        fields["branch"] = session_card.git_facts(fields["cwd"])["branch"] or fields.get("branch")
     if event == "SessionStart":
         clear = ("ended", "end_reason")
     elif event == "SessionEnd":

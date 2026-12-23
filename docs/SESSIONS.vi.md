@@ -60,8 +60,9 @@ mang nó; trường bị thiếu không bao giờ xoá giá trị thẻ đã bi�
 | `context_used_pct` | `message.usage` của câu trả lời assistant cuối (nhánh chính) trong transcript (input + cache creation + cache read) ÷ cửa sổ | mỗi `Stop` |
 | `surface` | `entrypoint` trong transcript: `claude-vscode` → `vscode`, `cli` → `cli`, `sdk-*` → `sdk` | `SessionStart`, `UserPromptSubmit` khi chưa biết; `Stop` |
 | `claude_code_version` | `version` trong transcript | như `surface` |
-| `branch` | git khi `cwd` đổi; sau đó `gitBranch` trong transcript ở `Stop` | |
-| `project`, `worktree` | git, khi `cwd` đổi (project = tên thư mục checkout, giống cách hộp thư đặt tên) | |
+| `branch` | git ở `cwd` hiện tại khi nó đổi (giữ nguyên nếu thư mục đó không phải repo); `gitBranch` trong transcript ở `Stop` | |
+| `project_dir` | thư mục phiên được mở: `$CLAUDE_PROJECT_DIR` (docs: "thư mục phiên bắt đầu", có cho command hook, không đổi khi `cd`), không có thì giá trị đã lưu, rồi `cwd` đầu tiên trong transcript, cuối cùng là `cwd` | mọi event |
+| `project`, `worktree` | git trong `project_dir`, khi nó đổi (project = tên thư mục checkout, giống cách hộp thư đặt tên); `cd` sau đó (scratchpad, `/tmp`) không bao giờ đổi tên phiên | |
 | `role` | `AGENTFLOW_ROLE` ([INBOX.vi.md](INBOX.vi.md)); hộp thư cũng đặt nó theo địa chỉ | mọi event |
 | `inbox_address`, `inbox_via` | hộp thư (`register()`), `channel` hoặc `hook` | |
 | `started`, `updated` | đặt ở lần ghi đầu; làm mới ở mỗi lần ghi | |

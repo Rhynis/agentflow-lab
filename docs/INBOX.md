@@ -25,8 +25,10 @@ Code path. An idle VS Code panel is not woken by a message.
 - `project/role`, e.g. `agentflow-lab/planner`. The project is the **folder name of the
   repository checkout**, not its GitHub name: the Qiki repository (`Rhynis/Qiki`) is checked
   out at `~/Projects/Gasbot`, so its planner is `Gasbot/planner`, not `qiki/planner`. A worktree
-  counts as its main repository (`.worktrees/i37` of `agentflow-lab` is `agentflow-lab`). The role
-  is `AGENTFLOW_ROLE`, default `implementer`.
+  counts as its main repository (`.worktrees/i37` of `agentflow-lab` is `agentflow-lab`). The folder
+  is the one the session **started in** (`$CLAUDE_PROJECT_DIR` in hooks; the channel server's own start
+  folder), so a session that later runs `cd` into a scratchpad keeps its address. The role is
+  `AGENTFLOW_ROLE`, default `implementer`.
 - A Claude Code session id, for one specific session.
 
 Addresses are **case-sensitive**: `gasbot/planner` is a different inbox from `Gasbot/planner`, and

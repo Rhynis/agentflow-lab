@@ -60,8 +60,9 @@ event carries it; a missing field never erases what the card already knows.
 | `context_used_pct` | last main-chain assistant `message.usage` in the transcript (input + cache creation + cache read) ÷ window | every `Stop` |
 | `surface` | transcript `entrypoint`: `claude-vscode` → `vscode`, `cli` → `cli`, `sdk-*` → `sdk` | `SessionStart`, `UserPromptSubmit` while unknown; `Stop` |
 | `claude_code_version` | transcript `version` | as `surface` |
-| `branch` | git when `cwd` changes; then transcript `gitBranch` on `Stop` | |
-| `project`, `worktree` | git, when `cwd` changes (project = checkout folder name, as the inbox names it) | |
+| `branch` | git in the current `cwd` when it changes (kept when that folder is not a repo); transcript `gitBranch` on `Stop` | |
+| `project_dir` | the folder the session started in: `$CLAUDE_PROJECT_DIR` (docs: "the directory the session started in", set for command hooks, unchanged by `cd`), else the stored value, else the first `cwd` in the transcript, else `cwd` | every event |
+| `project`, `worktree` | git in `project_dir`, when it changes (project = checkout folder name, as the inbox names it); a later `cd` (a scratchpad, `/tmp`) never renames the session | |
 | `role` | `AGENTFLOW_ROLE` ([INBOX.md](INBOX.md)); the inbox also sets it from its address | every event |
 | `inbox_address`, `inbox_via` | the inbox (`register()`), `channel` or `hook` | |
 | `started`, `updated` | set on the first write; refreshed on every write | |
