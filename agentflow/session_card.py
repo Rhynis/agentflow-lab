@@ -58,6 +58,10 @@ FIELDS = (
 # Written by the inbox before cards existed (#38). Still written and read for one release.
 LEGACY = {"address": "inbox_address", "via": "inbox_via"}
 REFRESH_S = 15.0
+# A card that has not ended and has not been updated for this long reads as "stale", not "open": the session
+# may have died without SessionEnd (crash, killed terminal, closed window) or predate the card hooks. 12 h is
+# the dashboard's default lookback (CC_LOOKBACK_HOURS): a session quiet for longer is off the board as well.
+STALE_AFTER_S = 12 * 3600.0
 MAX_BYTES = 64 * 1024
 TAIL_BYTES = 256 * 1024
 GIT_TIMEOUT_S = 2
@@ -113,12 +117,33 @@ def _read_raw(path: Path) -> Card:
 
 
 def normalize(raw: Card) -> Card:
-    """Return every card field (None when unknown), with the legacy inbox fields mapped to the new names."""
+    """Return every card field (None when unknown), with the legacy inbox fields mapped to the new names.
+
+    A card written only by the inbox (before #40, or without the card hooks) has no project or role;
+    both are taken from its 'project/role' inbox address when missing.
+    """
     card: Card = {k: raw.get(k) for k in FIELDS}
     for old, new in LEGACY.items():
         if card[new] is None and isinstance(raw.get(old), str):
             card[new] = raw[old]
+    address = card["inbox_address"]
+    if isinstance(address, str) and inbox.is_address(address) and "/" in address:
+        project, role = address.split("/")
+        card["project"] = card["project"] or project
+        card["role"] = card["role"] or role
     return card
+
+
+def state(card: Card, now: float | None = None, last_active: float | None = None) -> str:
+    """Return 'ended', 'stale' (no update for STALE_AFTER_S, or never updated) or 'open'.
+
+    last_active, when given, counts as activity too (the dashboard passes the transcript's last row time).
+    """
+    if card.get("ended"):
+        return "ended"
+    seen = max(parse_iso(card.get("updated")) or 0.0, last_active or 0.0)
+    ts = time.time() if now is None else now
+    return "stale" if not seen or ts - seen > STALE_AFTER_S else "open"
 
 
 def read(session_id: str) -> Card | None:

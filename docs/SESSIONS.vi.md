@@ -29,13 +29,20 @@ python3 scripts/agent_sessions.py --json
 ```
 
 ```
-id8  surface  project/role  model  effort  mode  ctx%  last-active  open|ended
+id8  surface  project/role  model  effort  mode  ctx%  last-active  open|stale|ended
 1f0c2a9b  vscode  Gasbot/planner  claude-opus-4-8  high  plan  42.5%  5m ago  open
 ```
 
 `-` nghĩa là thẻ chưa biết trường đó. Dashboard hiện cùng các trường trong danh sách phiên (effort,
-chế độ quyền, % ngữ cảnh, phiên bản, đang mở/đã đóng) và trong khung theo dõi (chế độ quyền, vai /
-địa chỉ hộp thư, ngữ cảnh trên cửa sổ, phiên bản Claude Code, trạng thái và lần hoạt động cuối).
+chế độ quyền, % ngữ cảnh, phiên bản, đang mở/im lặng/đã đóng) và trong khung theo dõi (chế độ quyền,
+vai / địa chỉ hộp thư, ngữ cảnh trên cửa sổ, phiên bản Claude Code, trạng thái và lần hoạt động cuối).
+
+**Trạng thái.** `ended`: thẻ đã nhận `SessionEnd`. `stale`: chưa kết thúc nhưng 12 giờ không được cập
+nhật (`STALE_AFTER_S` trong `agentflow/session_card.py`); nhiều khả năng phiên đã đóng mà không có
+`SessionEnd`, hoặc là thẻ cũ chỉ do hộp thư ghi. `open`: các trường hợp còn lại. `--open` chỉ liệt kê
+`open`. 12 giờ là khoảng nhìn lại mặc định của dashboard (`CC_LOOKBACK_HOURS`), nên phiên stale cũng
+không còn trên bảng. Đổi lại: một phiên để yên quá 12 giờ (không có prompt nên không có hook) sẽ hiện
+`stale` cho tới prompt kế tiếp; dashboard tính cả dòng cuối của transcript là hoạt động.
 
 ## Mỗi trường lấy từ đâu
 
@@ -76,10 +83,11 @@ mang nó; trường bị thiếu không bao giờ xoá giá trị thẻ đã bi�
 - **Subagent** dùng chung session id. Trong subagent (input có `agent_id`), model, effort và cửa sổ là
   của subagent, nên hook bỏ qua chúng và thẻ giữ giá trị của phiên chính.
 - **Kết thúc mà không có `SessionEnd`.** Crash, terminal bị kill hoặc đóng cửa sổ VS Code có thể không
-  chạy `SessionEnd`; thẻ vẫn `open` và thời điểm hoạt động cuối đứng yên.
+  chạy `SessionEnd`; thẻ không có `ended`, và sau 12 giờ không cập nhật thì hiện `stale`.
 - **Surface ngoài transcript.** `CLAUDE_CODE_ENTRYPOINT` không có trong docs nên không đọc.
 - **Thẻ cũ.** Thẻ do hộp thư ghi trước #40 chỉ có `address` và `via`; chúng được đọc thành
-  `inbox_address` và `inbox_via`. Hộp thư vẫn ghi tên cũ trong một bản phát hành.
+  `inbox_address` và `inbox_via`, còn `project` và `role` bị thiếu thì lấy từ địa chỉ `project/role`
+  (`Gasbot/implementer`). Hộp thư vẫn ghi tên cũ trong một bản phát hành.
 - **Chi phí và rate limit** chỉ có trong JSON của status line: ngoài phạm vi.
 
 ## Chi phí

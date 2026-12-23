@@ -202,8 +202,8 @@ function ctxLabel(s,long){ if (s.context_used_pct==null) return ""; return `${s.
 function stateLabel(s){
   const last=s.card_updated?Date.parse(s.card_updated)/1000:s.last_ts; const ago=last?Math.round((Date.now()/1000-last)/60):null;
   const when=ago==null?"":`  ${t("last_active")} ${ago<1?"<1":ago} min`;
-  return s.ended ? `${t("c_ended")}${s.end_reason?" ("+s.end_reason+")":""}${when}` : (s.card_updated?t("c_open")+when:""); }
-function cardLine(s){ return [s.effort,s.permission_mode,ctxLabel(s),s.version?"v"+s.version:"",s.card_updated?(s.ended?t("c_ended"):t("c_open")):""].filter(Boolean).join("  "); }
+  return s.ended ? `${t("c_ended")}${s.end_reason?" ("+s.end_reason+")":""}${when}` : (s.card_state?t("c_"+s.card_state)+when:""); }
+function cardLine(s){ return [s.effort,s.permission_mode,ctxLabel(s),s.version?"v"+s.version:"",s.card_state?t("c_"+s.card_state):""].filter(Boolean).join("  "); }
 
 // =============================================================== sessions list
 // Agent inbox (docs/INBOX.md): the address a session listens on and its message counts. Never message bodies.

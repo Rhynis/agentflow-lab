@@ -178,6 +178,7 @@ class Session:
             "context_window_size": window,
             "context_used_pct": pct if pct is not None else card.get("context_used_pct"),
             "ended": card.get("ended"),
+            "card_state": session_card.state(card, last_active=self.last_ts or None) if card else None,
             "end_reason": card.get("end_reason"),
             "card_updated": card.get("updated"),
         }

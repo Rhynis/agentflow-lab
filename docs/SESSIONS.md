@@ -29,13 +29,20 @@ python3 scripts/agent_sessions.py --json
 ```
 
 ```
-id8  surface  project/role  model  effort  mode  ctx%  last-active  open|ended
+id8  surface  project/role  model  effort  mode  ctx%  last-active  open|stale|ended
 1f0c2a9b  vscode  Gasbot/planner  claude-opus-4-8  high  plan  42.5%  5m ago  open
 ```
 
 `-` means the card does not know the field yet. The dashboard shows the same fields in the session
-list (effort, mode, context %, version, open/ended) and in the follow pane (permission mode,
+list (effort, mode, context %, version, open/stale/ended) and in the follow pane (permission mode,
 role / inbox address, context of window, Claude Code version, state and last active).
+
+**State.** `ended`: the card got `SessionEnd`. `stale`: not ended, but no update for 12 hours
+(`STALE_AFTER_S` in `agentflow/session_card.py`); the session most likely closed without
+`SessionEnd`, or is an old inbox-only card. `open`: everything else. `--open` lists only `open`.
+12 hours is the dashboard's default lookback (`CC_LOOKBACK_HOURS`), so a stale session is off the
+board too. The cost: a session left idle for more than 12 hours (no prompt, so no hook) reads `stale`
+until its next prompt; the dashboard counts the transcript's last row as activity as well.
 
 ## Where each field comes from
 
@@ -76,10 +83,11 @@ event carries it; a missing field never erases what the card already knows.
 - **Subagents** share the session id. Inside a subagent (`agent_id` in the input) model, effort and
   window are the subagent's, so the hook skips them and the card keeps the main session's.
 - **Ended without `SessionEnd`.** A crash, a killed terminal or a closed VS Code window may not run
-  `SessionEnd`; the card stays `open` and its last-active time stops moving.
+  `SessionEnd`; the card has no `ended`, and after 12 hours without an update it reads `stale`.
 - **Surface outside the transcript.** `CLAUDE_CODE_ENTRYPOINT` is not documented, so it is not read.
 - **Old cards.** Cards written by the inbox before #40 have only `address` and `via`; they are read
-  as `inbox_address` and `inbox_via`. The inbox still writes the old names for one release.
+  as `inbox_address` and `inbox_via`, and their missing `project` and `role` come from the
+  `project/role` address (`Gasbot/implementer`). The inbox still writes the old names for one release.
 - **Cost and rate limits** are only in the status-line JSON: out of scope.
 
 ## Cost

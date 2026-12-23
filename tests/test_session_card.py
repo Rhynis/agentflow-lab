@@ -2,6 +2,7 @@ import json
 import os
 import stat
 import threading
+import time
 
 import pytest
 
@@ -94,6 +95,30 @@ def test_legacy_inbox_fields_are_readable(af_home):
     card = session_card.read("old")
     assert card["inbox_address"] == "qiki/planner" and card["inbox_via"] == "hook" and "pid" not in card
     assert inbox.status("old")["address"] == "qiki/planner"
+
+
+def test_legacy_address_fills_missing_project_and_role(af_home):
+    folder = inbox.ensure_dir(af_home / "sessions")
+    (folder / "old.json").write_text(json.dumps({"session_id": "old", "address": "Gasbot/implementer", "via": "hook"}))
+    card = session_card.read("old")
+    assert (card["project"], card["role"]) == ("Gasbot", "implementer")
+    session_card.update("new", project="agentflow-lab", role="planner", inbox_address="Gasbot/reviewer")
+    assert (session_card.read("new")["project"], session_card.read("new")["role"]) == (
+        "agentflow-lab",
+        "planner",
+    )  # hook data wins
+    session_card.update("sid", inbox_address="sid")  # a session-id address names no project
+    assert session_card.read("sid")["project"] is None and session_card.read("sid")["role"] is None
+
+
+def test_state_open_stale_ended():
+    fresh = {"updated": session_card.iso(T0)}
+    limit = session_card.STALE_AFTER_S
+    assert session_card.state(fresh, now=T0 + limit) == "open"
+    assert session_card.state(fresh, now=T0 + limit + 1) == "stale"
+    assert session_card.state(fresh, now=T0 + limit + 1, last_active=T0 + 10) == "open"  # transcript activity counts
+    assert session_card.state({}, now=T0) == "stale"  # never updated
+    assert session_card.state({**fresh, "ended": session_card.iso(T0)}, now=T0 + 10 * limit) == "ended"
 
 
 def test_list_cards_newest_first(af_home):
@@ -191,7 +216,7 @@ def test_dashboard_merges_card_and_transcript(af_home):
     s.add_claude_usage("m1", {"input_tokens": 10, "cache_creation_input_tokens": 90, "cache_read_input_tokens": 99_900})
     view = s.public()
     assert view["surface"] == "cli" and view["permission_mode"] is None and view["context_used_pct"] is None
-    assert view["ended"] is None and view["card_updated"] is None
+    assert view["ended"] is None and view["card_updated"] is None and view["card_state"] is None
     session_card.update(
         "s1",
         model="claude-sonnet-5",
@@ -212,6 +237,7 @@ def test_dashboard_merges_card_and_transcript(af_home):
     assert view["context_used_pct"] == 50.0  # transcript usage over the card's window
     assert view["surface"] == "vscode" and view["role"] == "planner" and view["version"] == "2.1.350"
     assert view["ended"] == session_card.iso(T0) and view["end_reason"] == "prompt_input_exit"
+    assert view["card_state"] == "ended"
     json.dumps(view)
 
 
@@ -219,7 +245,21 @@ def test_dashboard_falls_back_to_the_card(af_home):
     session_card.update("s2", model="claude-sonnet-5", branch="feat-z", context_used_pct=7.5, claude_code_version="2.1.1")
     view = Session("s2", "claude").public()
     assert view["model"] == "claude-sonnet-5" and view["branch"] == "feat-z"
-    assert view["context_used_pct"] == 7.5 and view["version"] == "2.1.1"
+    assert view["context_used_pct"] == 7.5 and view["version"] == "2.1.1" and view["card_state"] == "open"
+    folder = af_home / "sessions"
+    (folder / "s3.json").write_text(
+        json.dumps(
+            {
+                "session_id": "s3",
+                "address": "Gasbot/implementer",
+                "updated": session_card.iso(time.time() - 2 * session_card.STALE_AFTER_S),
+            }
+        )
+    )
+    old = Session("s3", "claude")
+    assert old.public()["card_state"] == "stale" and old.public()["role"] == "implementer"
+    old.last_ts, old._card = time.time(), (float("-inf"), None)
+    assert old.public()["card_state"] == "open"  # the transcript is active: not stale
     assert Session("s2:agent-1", "claude", parent="s2").public()["model"] is None  # subagents have no card
 
 

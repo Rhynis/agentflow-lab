@@ -60,7 +60,9 @@ What the Claude Code docs say (read 2026-12-23: `hooks.md`, `statusline.md`, `en
 - Anything that can read `~/.agentflow/sessions/` sees every session's settings, with no network.
 - Fields lag events: effort and model appear at the end of the first turn (or first tool call with
   `--cards-tools`); context % can lag one turn because the transcript is written asynchronously.
-- A session that dies without `SessionEnd` stays `open`; its `updated` time shows it went quiet.
+- A session that dies without `SessionEnd` never gets `ended`; after `STALE_AFTER_S` (12 h, the
+  dashboard's default lookback) without an update it reads `stale` and `--open` drops it. A session
+  idle for longer than that also reads `stale` until its next prompt.
 - `name` stays empty until the status-line wrapper exists.
 - The inbox writes `inbox_address`/`inbox_via` and the old `address`/`via` for one release; readers
   accept both. Remove the old names in the release after.

@@ -215,7 +215,7 @@ def test_cli_prints_one_line_per_session(af_home, capsys):
     assert lines == [
         "aaaaaaaa  vscode  Gasbot/planner  claude-opus-4-8  high  plan  42.5%  5m ago  open",
         "bbbbbbbb  cli  Gasbot/-  -  -  -  -  2h ago  ended(other)",
-        "cccccccc  -  agentflow-lab/-  -  -  -  -  3d ago  open",
+        "cccccccc  -  agentflow-lab/-  -  -  -  -  3d ago  stale",  # not ended, quiet for > STALE_AFTER_S
     ]
 
 
@@ -229,6 +229,30 @@ def test_cli_filters_and_json(af_home, capsys):
     cli.main(["--project", "nope"], now=T0)
     assert "No session cards" in capsys.readouterr().out
     assert cli.age({"updated": session_card.iso(T0 - 5)}, T0) == "5s ago" and cli.age({}, T0) == "-"
+
+
+def test_open_excludes_stale_and_legacy_cards_get_project_and_role(af_home, capsys):
+    cards(af_home)
+    folder = af_home / "sessions"
+    legacy = {
+        "session_id": "d05761e3-old",
+        "address": "Gasbot/implementer",
+        "via": "hook",
+        "pid": 9,
+        "updated": session_card.iso(T0 - 86400),
+    }
+    (folder / "d05761e3-old.json").write_text(json.dumps(legacy))
+    fresh = {**legacy, "session_id": "f7621e58-new", "updated": session_card.iso(T0 - 60)}
+    (folder / "f7621e58-new.json").write_text(json.dumps(fresh))
+    cli.main([], now=T0)
+    lines = capsys.readouterr().out.splitlines()
+    assert "d05761e3  -  Gasbot/implementer  -  -  -  -  1d ago  stale" in lines
+    assert "f7621e58  -  Gasbot/implementer  -  -  -  -  1m ago  open" in lines
+    cli.main(["--open", "--project", "gasbot"], now=T0)
+    assert [ln.split()[0] for ln in capsys.readouterr().out.splitlines()] == ["f7621e58", "aaaaaaaa"]
+    cli.main(["--json"], now=T0)
+    states = {c["session_id"][:8]: c["state"] for c in json.loads(capsys.readouterr().out)}
+    assert states == {"f7621e58": "open", "aaaaaaaa": "open", "bbbbbbbb": "ended", "d05761e3": "stale", "cccccccc": "stale"}
 
 
 def test_cli_runs_as_a_plain_script(af_home):
