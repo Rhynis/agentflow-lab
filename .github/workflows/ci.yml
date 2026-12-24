@@ -49,7 +49,7 @@ jobs:
   py39:
     # The inbox scripts and hooks run under the system python3 (macOS /usr/bin/python3 may be 3.9):
     # agentflow/inbox.py, agentflow/inbox_channel.py, scripts/agent_send.py, scripts/inbox_hook.py,
-    # and scripts/install_hooks.py, which writes the hook command. Their tests, on Python 3.9.
+    # scripts/session_hook.py, and scripts/install_hooks.py, which writes the hook command. Their tests, on 3.9.
     runs-on: ubuntu-24.04  # ubuntu-latest is 26.04, which has no Python 3.9 build in actions/python-versions
     timeout-minutes: 10
     steps:
@@ -59,7 +59,7 @@ jobs:
           python-version: "3.9"
       - run: pip install pytest==8.4.2  # pytest 9 needs Python 3.10; the tests need nothing else
       - name: Tests of the stdlib inbox scripts and hooks (python3 on PATH is 3.9)
-        run: python -m pytest -q tests/test_inbox.py tests/test_inbox_channel.py tests/test_agent_send.py tests/test_hooks.py
+        run: python -m pytest -q tests/test_inbox.py tests/test_inbox_channel.py tests/test_agent_send.py tests/test_hooks.py tests/test_session_hook.py
 
   secrets:
     runs-on: ubuntu-latest
