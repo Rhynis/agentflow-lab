@@ -14,7 +14,7 @@ import pytest
 import uvicorn
 from playwright.sync_api import Page, expect, sync_playwright
 
-from agentflow import inbox
+from agentflow import inbox, session_card
 from dashboard import server
 
 pytestmark = pytest.mark.ui
@@ -47,6 +47,7 @@ def base(tmp_path_factory):
         "message": {"content": PROMPT},
     }
     inbox.register("ui-s1", "acme-api/planner", via="channel")
+    session_card.update("ui-s1", effort="xhigh", permission_mode="acceptEdits", surface="vscode", claude_code_version="2.1.350")
     inbox.send("acme-api/planner", "hello", sender="owner")
     server.watcher.ingest(server.watcher.parsers[0], "/p/ui-s1.jsonl", [json.dumps(row).encode()], quiet=False)
     port = _free_port()
@@ -126,8 +127,11 @@ def test_session_shows_and_follow_opens(page):
     expect(page.locator("#pane-follow")).to_contain_text(PROMPT)
     inbox_line = "inbox acme-api/planner: 1 pending · 0 delivered · 0 rejected"
     expect(page.locator("#pane-follow")).to_contain_text(inbox_line)
+    expect(page.locator("#pane-follow")).to_contain_text("Permission modeacceptEdits")  # session card (#40)
+    expect(page.locator("#pane-follow")).to_contain_text("Role / addressplanner  acme-api/planner")
     page.click('.tabs button[data-pane="sessions"]')
     expect(page.locator("#slist")).to_contain_text(inbox_line)
+    expect(page.locator("#slist")).to_contain_text("xhigh  acceptEdits  v2.1.350  open")
 
 
 def test_language_switch(page):

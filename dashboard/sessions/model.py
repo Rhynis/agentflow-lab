@@ -8,14 +8,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from agentflow import inbox
+from agentflow import inbox, session_card
 
 Activity = dict[str, Any]
 
 RECENT_ACTIVITY = 600
 SUMMARY_CHARS = 120
 TITLE_CHARS = 90
-INBOX_TTL_S = 2.0  # public() runs on every event; the inbox folders are read at most this often
+INBOX_TTL_S = 2.0  # public() runs on every event; the inbox folders and the card are read at most this often
 GENERIC_LEAVES = ("backend", "frontend", "src", "app", "api", "web", "server", "client")
 WORKTREE_RE = re.compile(r"/([^/]+)/(?:\.worktrees|\.claude/worktrees|\.codex/worktrees|worktrees)/([^/]+)")
 
@@ -88,6 +88,7 @@ class Session:
         self.model: str | None = None
         self.effort: str | None = None
         self.entry: str | None = None
+        self.version: str | None = None
         self.title: str | None = None
         self.status, self.waiting = "idle", False
         self.first_ts = self.last_ts = 0.0
@@ -96,8 +97,10 @@ class Session:
         self.errors = 0
         self.recent: deque[Activity] = deque(maxlen=RECENT_ACTIVITY)
         self.tok = {"in": 0, "out": 0, "cache_read": 0, "turns": 0}
+        self.ctx_tokens = 0  # context of the latest assistant message: input + cache creation + cache read
         self._msg_usage: dict[str, tuple[int, int, int]] = {}
         self._inbox: tuple[float, dict[str, Any] | None] = (float("-inf"), None)
+        self._card: tuple[float, dict[str, Any] | None] = (float("-inf"), None)
 
     def set_cwd(self, cwd: str | None) -> None:
         """Update the working directory and the project/worktree names derived from it."""
@@ -140,6 +143,7 @@ class Session:
             self.tok["turns"] += 1
             old = (0, 0, 0)
         self._msg_usage[key] = new
+        self.ctx_tokens = new[0] + new[2]
         self.tok["in"] += new[0] - old[0]
         self.tok["out"] += new[1] - old[1]
         self.tok["cache_read"] += new[2] - old[2]
@@ -150,6 +154,34 @@ class Session:
         if now - self._inbox[0] >= INBOX_TTL_S:
             self._inbox = (now, inbox.status(self.id))
         return self._inbox[1]
+
+    def card(self) -> dict[str, Any] | None:
+        """Return this session's card (agentflow/session_card.py), cached for INBOX_TTL_S."""
+        now = time.monotonic()
+        if now - self._card[0] >= INBOX_TTL_S:
+            self._card = (now, session_card.read(self.id))
+        return self._card[1]
+
+    def card_view(self) -> dict[str, Any]:
+        """Merge the card with what the transcript says: the card wins for effort and permission mode, the transcript for usage."""
+        card = self.card() or {}
+        window = card.get("context_window_size")
+        pct = session_card.context_pct(self.ctx_tokens or None, window)
+        return {
+            "model": self.model or card.get("model"),
+            "effort": card.get("effort") or self.effort,
+            "branch": self.branch or card.get("branch"),
+            "permission_mode": card.get("permission_mode"),
+            "surface": card.get("surface") or session_card.surface_of(self.entry),
+            "role": card.get("role"),
+            "version": self.version or card.get("claude_code_version"),
+            "context_window_size": window,
+            "context_used_pct": pct if pct is not None else card.get("context_used_pct"),
+            "ended": card.get("ended"),
+            "card_state": session_card.state(card, last_active=self.last_ts or None) if card else None,
+            "end_reason": card.get("end_reason"),
+            "card_updated": card.get("updated"),
+        }
 
     def public(self) -> dict[str, Any]:
         """Return the JSON-serialisable view sent to the browser."""
@@ -162,9 +194,6 @@ class Session:
             "cwd": self.cwd,
             "project": self.project,
             "worktree": self.worktree,
-            "branch": self.branch,
-            "model": self.model,
-            "effort": self.effort,
             "entry": self.entry,
             "title": self.title,
             "status": "waiting" if self.waiting else self.status,
@@ -175,4 +204,5 @@ class Session:
             "tools": dict(self.tools),
             "errors": self.errors,
             "inbox": self.inbox(),
+            **self.card_view(),
         }

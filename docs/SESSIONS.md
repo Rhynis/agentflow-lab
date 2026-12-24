@@ -1,0 +1,111 @@
+# Session cards: what every Claude Code session is and how it is set
+
+[Tiếng Việt](SESSIONS.vi.md)
+
+Each Claude Code session on the Mac (VS Code panel or terminal) gets one small JSON file,
+`~/.agentflow/sessions/<session-id>.json` (`AGENTFLOW_HOME` moves it). Hooks write it; the
+dashboard and `scripts/agent_sessions.py` read it. Anything that can read that folder, including
+the claude.ai session through a connected folder, sees the same picture without `~/.claude`
+(protected) or `localhost:4317` (unreachable). Why a file and not an API: [ADR 7](adr/0007-session-cards.md).
+
+## Set up
+
+```bash
+python3 scripts/install_hooks.py --cards --inbox --dry-run   # preview (--inbox is optional)
+python3 scripts/install_hooks.py --cards --inbox             # backs up ~/.claude/settings.json first
+```
+
+Then open new sessions (running sessions do not reload hooks). `--cards` installs
+`scripts/session_hook.py` on `SessionStart`, `UserPromptSubmit`, `Stop` and `SessionEnd`.
+`--cards-tools` adds a `PreToolUse` hook too (see *Cost* below). `--uninstall` removes every
+agentflow hook; running the installer without `--cards` leaves installed card hooks alone.
+
+## Read
+
+```bash
+python3 scripts/agent_sessions.py                  # every card, most recently active first
+python3 scripts/agent_sessions.py --project Gasbot --open
+python3 scripts/agent_sessions.py --json
+```
+
+```
+id8  surface  project/role  model  effort  mode  ctx%  last-active  open|stale|ended
+1f0c2a9b  vscode  Gasbot/planner  claude-opus-4-8  high  plan  42.5%  5m ago  open
+```
+
+`-` means the card does not know the field yet. The dashboard shows the same fields in the session
+list (effort, mode, context %, version, open/stale/ended) and in the follow pane (permission mode,
+role / inbox address, context of window, Claude Code version, state and last active).
+
+**State.** `ended`: the card got `SessionEnd`. `stale`: not ended, but no update for 12 hours
+(`STALE_AFTER_S` in `agentflow/session_card.py`); the session most likely closed without
+`SessionEnd`, or is an old inbox-only card. `open`: everything else. `--open` lists only `open`.
+12 hours is the dashboard's default lookback (`CC_LOOKBACK_HOURS`), so a stale session is off the
+board too. The cost: a session left idle for more than 12 hours (no prompt, so no hook) reads `stale`
+until its next prompt; the dashboard counts the transcript's last row as activity as well.
+
+## Where each field comes from
+
+Hook input fields are from the [hooks reference](https://code.claude.com/docs/en/hooks.md)
+(common input fields and each event's section, read 2026-12-23). A field is taken only when the
+event carries it; a missing field never erases what the card already knows.
+
+| Card field | Source | Events that carry it |
+|---|---|---|
+| `session_id`, `transcript_path`, `cwd` | hook input | every event |
+| `permission_mode` | hook input `permission_mode` (`default` is the mode labelled Manual) | `UserPromptSubmit`, `Stop` (shown in their examples); "not all events receive this field" |
+| `model` | hook input `model` | `SessionStart` (may be omitted, e.g. after `/clear`), `PreToolUse`, `Stop` (v2.1.345+) |
+| `effort` | hook input `effort.level`, else `$CLAUDE_EFFORT` ("holds the same level") | `PreToolUse`, `Stop`, on models with effort |
+| `context_window_size` | hook input `context_window.context_window_size` | `PreToolUse`, `Stop` (v2.1.345+) |
+| `context_used_pct` | last main-chain assistant `message.usage` in the transcript (input + cache creation + cache read) ÷ window | every `Stop` |
+| `surface` | transcript `entrypoint`: `claude-vscode` → `vscode`, `cli` → `cli`, `sdk-*` → `sdk` | `SessionStart`, `UserPromptSubmit` while unknown; `Stop` |
+| `claude_code_version` | transcript `version` | as `surface` |
+| `branch` | git in the current `cwd` when it changes (kept when that folder is not a repo); transcript `gitBranch` on `Stop` | |
+| `project_dir` | the folder the session started in: `$CLAUDE_PROJECT_DIR` (docs: "the directory the session started in", set for command hooks, unchanged by `cd`), else the stored value, else the first `cwd` in the transcript, else `cwd` | every event |
+| `project`, `worktree` | git in `project_dir`, when it changes (project = checkout folder name, as the inbox names it); a later `cd` (a scratchpad, `/tmp`) never renames the session | |
+| `role` | `AGENTFLOW_ROLE` ([INBOX.md](INBOX.md)); the inbox also sets it from its address | every event |
+| `inbox_address`, `inbox_via` | the inbox (`register()`), `channel` or `hook` | |
+| `started`, `updated` | set on the first write; refreshed on every write | |
+| `ended`, `end_reason` | `SessionEnd` and its `reason` (`clear`, `resume`, `logout`, `prompt_input_exit`, `other`); a later `SessionStart` (resume) clears them | |
+| `name` | not filled: the session name is only in the status-line JSON (`session_name`), which this repo does not read yet ([ADR 7](adr/0007-session-cards.md)) | |
+
+## What can be missing, and why
+
+- **Effort and model right after start.** `SessionStart` has no effort and may omit the model;
+  `UserPromptSubmit` has neither (effort comes from `$CLAUDE_EFFORT` when set). Both arrive with
+  the first `Stop`, or the first tool call with `--cards-tools`. Models without effort never report it.
+- **A `/model` or `/effort` change shows at the end of the next turn** (`Stop`), or at the next tool
+  call with `--cards-tools`.
+- **Context % lags by up to one turn**: the transcript "is written asynchronously and may lag",
+  so the `Stop` hook can read the usage of the previous reply. The dashboard computes it live from
+  the transcript it tails, using the card's window size.
+- **Context % is of the full window.** It is `input + cache` tokens ÷ `context_window_size`. The
+  status line's `used_percentage` is relative to the auto-compact window (v2.1.336+), so it can read higher.
+- **Subagents** share the session id. Inside a subagent (`agent_id` in the input) model, effort and
+  window are the subagent's, so the hook skips them and the card keeps the main session's.
+- **Ended without `SessionEnd`.** A crash, a killed terminal or a closed VS Code window may not run
+  `SessionEnd`; the card has no `ended`, and after 12 hours without an update it reads `stale`.
+- **Surface outside the transcript.** `CLAUDE_CODE_ENTRYPOINT` is not documented, so it is not read.
+- **Old cards.** Cards written by the inbox before #40 have only `address` and `via`; they are read
+  as `inbox_address` and `inbox_via`, and their missing `project` and `role` come from the
+  `project/role` address (`Gasbot/implementer`). The inbox still writes the old names for one release.
+- **Cost and rate limits** are only in the status-line JSON: out of scope.
+
+## Cost
+
+A hook is a `python3` start plus one small file write (73–95 ms per event, measured in a Linux
+container with Python 3.13; not measured on the Mac), under a lock because Claude
+Code runs the hooks of one event in parallel. A write that changes nothing is skipped unless the
+card is older than 15 s. `Stop` also reads the last 256 KiB of the transcript. `PreToolUse` would
+run on every tool call, so it is off by default: `Stop` already carries model, effort, window and
+permission mode once per turn. `--cards-tools` installs it as an `async` hook (it never delays a
+tool call) for owners who want changes to show mid-turn. The `SessionEnd` entry has no `timeout`,
+so the 1.5 s exit budget is not raised.
+
+## Privacy and safety
+
+- A card holds only the fields above: never prompt text, message bodies, tool input, file contents
+  or secrets. The transcript is read for `entrypoint`, `version`, `gitBranch` and `message.usage` only.
+- Files are 0600 in a 0700 folder; symlinks, files over 64 KiB and non-objects read as "no card".
+- The hook prints nothing, redirects all output, ends in `|| true` and catches every error: it never
+  fails a prompt or a tool call. Nothing listens on a network port.

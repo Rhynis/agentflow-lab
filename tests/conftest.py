@@ -27,6 +27,8 @@ for k in (
     "AGENTFLOW_FROM",
     "AGENTFLOW_INBOX_ACTIVE",
     "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_PROJECT_DIR",  # set by Claude Code for hooks; tests must not inherit the developer's
+    "CLAUDE_EFFORT",
 ):
     os.environ.pop(k, None)
 

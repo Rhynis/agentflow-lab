@@ -62,6 +62,7 @@ let order=0; const sessData=new Map(); let windowH=(()=>{ try{ return +localStor
 function fillWindowSelect(){ $("#window").innerHTML=[1,2,6,12].map(h=>`<option value="${h}" ${h===windowH?"selected":""}>${esc(t("win",{h}))}</option>`).join(""); }
 $("#window").onchange = e => { windowH=+e.target.value; try{localStorage.setItem("agentflow.win",windowH);}catch{} refreshSessionVisibility(); };
 function srcLabel(s){
+  const sf={vscode:"src_vscode",cli:"src_cli",sdk:"src_headless"}[s.surface]; if (sf) return t(sf);
   const e=s.entry||"";
   if (/vscode/.test(e)) return t("src_vscode");
   if (e==="sdk-cli"||e==="codex_exec"||/exec|sdk/.test(e)) return t("src_headless");
@@ -70,6 +71,7 @@ function srcLabel(s){
 }
 const isHeadless = s => /sdk|exec/.test(s.entry||"");
 function sessStatus(s){
+  if (s.ended) return "ended";
   if (s.status==="waiting"||s.status==="error") return s.status;
   const age=Date.now()/1000-(s.last_ts||0);
   if (s.status==="working" && age<90) return "working";
@@ -139,6 +141,7 @@ async function renderFollow(refetch){
   let head=`<div class="follow-head"><h3>${esc(nodeName(n))}</h3><div class="hint">${esc(t("st_"+n.status))}</div><div class="kv">`;
   if (n.kind==="session"){ const s=n.data; const from=s.dispatch_from&&nodes.get("cc:"+s.dispatch_from);
     head+=kv("fo_task",s.title)+kv("agent",(s.agent==="codex"?"Codex":"Claude Code")+(srcLabel(s)?"  "+srcLabel(s):""))+kv("fo_project",s.cwd)+kv("fo_branch",s.branch)+kv("fo_model",[s.model,s.effort].filter(Boolean).join("  "))
+      +kv("fo_mode",s.permission_mode)+kv("fo_role",[s.role,s.inbox?.address].filter(Boolean).join("  "))+kv("fo_ctx",ctxLabel(s,true))+kv("fo_version",s.version)+kv("fo_state",stateLabel(s))
       +kv("fo_from",from?from.name+"  ("+(s.dispatch_label||"")+")":"")+kv("fo_inbox",s.inbox?inboxLabel(s.inbox):"")+kv("fo_tokens",`${fmt(n.tin)} / ${fmt(n.tout)}  cache ${fmt(n.cache)}  ${s.usage?.turns||0} ${t("turns")}`+(s.errors?`  ${s.errors} ${t("errors")}`:""));
     head+=`</div><div class="actions"><button class="btn" id="a-center">${esc(t("center"))}</button><button class="btn" id="a-replay">${esc(t("replay_s"))}</button><a class="btn" id="a-export" download href="/api/sessions/${encodeURIComponent(s.id)}/export.md">${esc(t("export"))}</a></div></div><div class="stats" id="stats"></div>`; }
   else { head+=kv("fo_model",n.meta)+kv("fo_tokens",(n.tin||n.tout)?`${fmt(n.tin)} / ${fmt(n.tout)}`:"")+`</div></div>`; }
@@ -194,6 +197,14 @@ function appendFollow(a, fromFetch){
 function showPane(p){ document.querySelectorAll(".tabs button").forEach(b=>b.classList.toggle("on",b.dataset.pane===p)); document.querySelectorAll(".pane").forEach(x=>x.classList.toggle("on",x.id==="pane-"+p)); }
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{ showPane(b.dataset.pane); if(b.dataset.pane==="sessions") renderList(); });
 
+// =============================================================== session cards (docs/SESSIONS.md)
+function ctxLabel(s,long){ if (s.context_used_pct==null) return ""; return `${s.context_used_pct}%`+(long&&s.context_window_size?` ${t("of")} ${fmtk(s.context_window_size)}`:""); }
+function stateLabel(s){
+  const last=s.card_updated?Date.parse(s.card_updated)/1000:s.last_ts; const ago=last?Math.round((Date.now()/1000-last)/60):null;
+  const when=ago==null?"":`  ${t("last_active")} ${ago<1?"<1":ago} min`;
+  return s.ended ? `${t("c_ended")}${s.end_reason?" ("+s.end_reason+")":""}${when}` : (s.card_state?t("c_"+s.card_state)+when:""); }
+function cardLine(s){ return [s.effort,s.permission_mode,ctxLabel(s),s.version?"v"+s.version:"",s.card_state?t("c_"+s.card_state):""].filter(Boolean).join("  "); }
+
 // =============================================================== sessions list
 // Agent inbox (docs/INBOX.md): the address a session listens on and its message counts. Never message bodies.
 function inboxLabel(b){ return `${t("inbox")} ${b.address||b.session}: ${b.pending} ${t("in_pending")} · ${b.delivered} ${t("in_delivered")} · ${b.rejected} ${t("in_rejected")}`; }
@@ -208,10 +219,10 @@ function renderList(){
     if (listFilter==="codex"&&s.agent!=="codex") return false;
     if (listFilter==="active"&&n.status!=="working") return false;
     if (listFilter==="attention"&&!["waiting","error"].includes(n.status)&&!s.errors) return false;
-    if (q && ![s.project,s.worktree,s.branch,s.model,s.title,s.cwd].join(" ").toLowerCase().includes(q)) return false;
+    if (q && ![s.project,s.worktree,s.branch,s.model,s.title,s.cwd,s.role,s.permission_mode,s.surface].join(" ").toLowerCase().includes(q)) return false;
     return true; }).sort((a,b)=>(b.data.last_ts||0)-(a.data.last_ts||0));
   el.innerHTML = rows.length ? rows.map(n=>{ const s=n.data; const ago=Math.round((Date.now()/1000-(s.last_ts||0))/60);
-    return `<div class="row2 ${n.id===followId?"sel":""}" data-id="${esc(n.id)}"><i class="l ${n.status}"></i><div><div class="nm">${esc(n.name)}<span class="tag">${s.agent==="codex"?"Codex":"Claude"}</span></div><div class="sub">${esc(short(s.title||s.last||"",70))}</div><div class="sub">${esc([shortModel(s.model),s.branch,srcLabel(s)].filter(Boolean).join("  "))}</div>${s.inbox?`<div class="sub">${esc(inboxLabel(s.inbox))}</div>`:""}</div><div class="rt">${fmtk(n.tin+n.tout)}<br>${ago<1?"<1":ago} min</div></div>`; }).join("")
+    return `<div class="row2 ${n.id===followId?"sel":""}" data-id="${esc(n.id)}"><i class="l ${n.status}"></i><div><div class="nm">${esc(n.name)}<span class="tag">${s.agent==="codex"?"Codex":"Claude"}</span></div><div class="sub">${esc(short(s.title||s.last||"",70))}</div><div class="sub">${esc([shortModel(s.model),s.branch,srcLabel(s)].filter(Boolean).join("  "))}</div>${cardLine(s)?`<div class="sub">${esc(cardLine(s))}</div>`:""}${s.inbox?`<div class="sub">${esc(inboxLabel(s.inbox))}</div>`:""}</div><div class="rt">${fmtk(n.tin+n.tout)}<br>${ago<1?"<1":ago} min</div></div>`; }).join("")
     : `<div class="empty">${esc(t("no_sessions"))}</div>`;
   el.querySelectorAll(".row2").forEach(r=>r.onclick=()=>{ const n=nodes.get(r.dataset.id); if(n){ if(n.hidden){ windowH=12; fillWindowSelect(); refreshSessionVisibility(); } centerOn(n); select(n); } });
 }

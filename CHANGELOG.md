@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Session cards (#40): `install_hooks.py --cards` installs `scripts/session_hook.py` on `SessionStart`,
+  `UserPromptSubmit`, `Stop` and `SessionEnd` (`--cards-tools` adds an async `PreToolUse`). Each session
+  gets `~/.agentflow/sessions/<id>.json` with model, effort, permission mode, surface, project/role,
+  branch/worktree, context %, Claude Code version, open/ended. `scripts/agent_sessions.py` lists them;
+  the dashboard shows them. The inbox registers through the card. ADR 7, docs/SESSIONS.md.
+  The inbox hook now names a session's address after the folder it started in (`$CLAUDE_PROJECT_DIR`),
+  not its current `cwd`: a planner that ran `cd` into its scratchpad had become `scratchpad/implementer`.
 - Agent inbox (#37): `scripts/agent_send.py` drops a message for `project/role` or a session id;
   a stdio channel server (`agentflow/inbox_channel.py`) pushes it into a terminal session started
   with `--dangerously-load-development-channels server:agentflow-inbox`, and

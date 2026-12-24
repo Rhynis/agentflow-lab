@@ -1,6 +1,6 @@
 """Parser for Claude Code transcripts: ~/.claude/projects/<project>/<session>.jsonl.
 
-Rows used: type user|assistant, sessionId, cwd, gitBranch, entrypoint, isSidechain, agentId,
+Rows used: type user|assistant, sessionId, cwd, gitBranch, entrypoint, version, isSidechain, agentId,
 isMeta, isApiErrorMessage, message.content (a string or text / tool_use / tool_result blocks),
 message.usage, message.model, message.id, message.stop_reason.
 Subagents live in <session>/subagents/*.jsonl (newer) or as isSidechain rows (older).
@@ -75,6 +75,7 @@ class ClaudeParser:
         s.set_cwd(row.get("cwd"))
         s.branch = row.get("gitBranch") or s.branch
         s.entry = row.get("entrypoint") or s.entry
+        s.version = row.get("version") or s.version
         return s
 
     @staticmethod

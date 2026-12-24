@@ -24,8 +24,10 @@ kiểm chứng**; [ADR 6](adr/0006-agent-inbox.md) ghi các bước thử. Trư�
 - `dự-án/vai-trò`, ví dụ `agentflow-lab/planner`. Dự án là **tên thư mục của bản checkout
   repository**, không phải tên trên GitHub: repository Qiki (`Rhynis/Qiki`) nằm ở
   `~/Projects/Gasbot`, nên planner của nó là `Gasbot/planner`, không phải `qiki/planner`. Worktree
-  tính theo repository chính (`.worktrees/i37` của `agentflow-lab` là `agentflow-lab`). Vai trò lấy
-  từ `AGENTFLOW_ROLE`, mặc định `implementer`.
+  tính theo repository chính (`.worktrees/i37` của `agentflow-lab` là `agentflow-lab`). Thư mục là
+  thư mục phiên **được mở** (`$CLAUDE_PROJECT_DIR` trong hook; thư mục khởi động của channel server),
+  nên phiên `cd` vào scratchpad sau đó vẫn giữ địa chỉ. Vai trò lấy từ `AGENTFLOW_ROLE`, mặc định
+  `implementer`.
 - Một session id của Claude Code, để nhắn đúng một phiên.
 
 Địa chỉ **phân biệt chữ hoa, chữ thường**: `gasbot/planner` là một hộp thư khác với

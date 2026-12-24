@@ -1,0 +1,112 @@
+# Thẻ phiên: mỗi phiên Claude Code là gì và đang đặt thế nào
+
+[English](SESSIONS.md)
+
+Mỗi phiên Claude Code trên Mac (panel VS Code hoặc terminal) có một file JSON nhỏ,
+`~/.agentflow/sessions/<session-id>.json` (`AGENTFLOW_HOME` đổi được chỗ). Hook ghi file; dashboard
+và `scripts/agent_sessions.py` đọc nó. Bất cứ thứ gì đọc được thư mục đó, kể cả phiên claude.ai qua
+thư mục đã kết nối, đều thấy cùng một bức tranh mà không cần `~/.claude` (bị chặn) hay
+`localhost:4317` (không với tới). Vì sao dùng file chứ không dùng API: [ADR 7](adr/0007-session-cards.md).
+
+## Cài đặt
+
+```bash
+python3 scripts/install_hooks.py --cards --inbox --dry-run   # xem trước (--inbox là tuỳ chọn)
+python3 scripts/install_hooks.py --cards --inbox             # sao lưu ~/.claude/settings.json trước
+```
+
+Sau đó mở phiên mới (phiên đang chạy không nạp lại hook). `--cards` cài `scripts/session_hook.py`
+cho `SessionStart`, `UserPromptSubmit`, `Stop` và `SessionEnd`. `--cards-tools` thêm hook
+`PreToolUse` (xem *Chi phí*). `--uninstall` gỡ mọi hook agentflow; chạy lại installer mà không có
+`--cards` thì giữ nguyên hook thẻ đã cài.
+
+## Đọc
+
+```bash
+python3 scripts/agent_sessions.py                  # mọi thẻ, phiên hoạt động gần nhất lên đầu
+python3 scripts/agent_sessions.py --project Gasbot --open
+python3 scripts/agent_sessions.py --json
+```
+
+```
+id8  surface  project/role  model  effort  mode  ctx%  last-active  open|stale|ended
+1f0c2a9b  vscode  Gasbot/planner  claude-opus-4-8  high  plan  42.5%  5m ago  open
+```
+
+`-` nghĩa là thẻ chưa biết trường đó. Dashboard hiện cùng các trường trong danh sách phiên (effort,
+chế độ quyền, % ngữ cảnh, phiên bản, đang mở/im lặng/đã đóng) và trong khung theo dõi (chế độ quyền,
+vai / địa chỉ hộp thư, ngữ cảnh trên cửa sổ, phiên bản Claude Code, trạng thái và lần hoạt động cuối).
+
+**Trạng thái.** `ended`: thẻ đã nhận `SessionEnd`. `stale`: chưa kết thúc nhưng 12 giờ không được cập
+nhật (`STALE_AFTER_S` trong `agentflow/session_card.py`); nhiều khả năng phiên đã đóng mà không có
+`SessionEnd`, hoặc là thẻ cũ chỉ do hộp thư ghi. `open`: các trường hợp còn lại. `--open` chỉ liệt kê
+`open`. 12 giờ là khoảng nhìn lại mặc định của dashboard (`CC_LOOKBACK_HOURS`), nên phiên stale cũng
+không còn trên bảng. Đổi lại: một phiên để yên quá 12 giờ (không có prompt nên không có hook) sẽ hiện
+`stale` cho tới prompt kế tiếp; dashboard tính cả dòng cuối của transcript là hoạt động.
+
+## Mỗi trường lấy từ đâu
+
+Các trường của hook input theo [hooks reference](https://code.claude.com/docs/en/hooks.md) (mục
+common input fields và mục của từng event, đọc ngày 2026-12-23). Chỉ lấy một trường khi event có
+mang nó; trường bị thiếu không bao giờ xoá giá trị thẻ đã biết.
+
+| Trường | Nguồn | Event mang nó |
+|---|---|---|
+| `session_id`, `transcript_path`, `cwd` | hook input | mọi event |
+| `permission_mode` | hook input `permission_mode` (`default` là chế độ hiện tên Manual) | `UserPromptSubmit`, `Stop` (có trong ví dụ); docs ghi "không phải event nào cũng có" |
+| `model` | hook input `model` | `SessionStart` (có thể vắng, ví dụ sau `/clear`), `PreToolUse`, `Stop` (v2.1.345+) |
+| `effort` | hook input `effort.level`, không có thì `$CLAUDE_EFFORT` (docs: "cùng mức") | `PreToolUse`, `Stop`, với model có effort |
+| `context_window_size` | hook input `context_window.context_window_size` | `PreToolUse`, `Stop` (v2.1.345+) |
+| `context_used_pct` | `message.usage` của câu trả lời assistant cuối (nhánh chính) trong transcript (input + cache creation + cache read) ÷ cửa sổ | mỗi `Stop` |
+| `surface` | `entrypoint` trong transcript: `claude-vscode` → `vscode`, `cli` → `cli`, `sdk-*` → `sdk` | `SessionStart`, `UserPromptSubmit` khi chưa biết; `Stop` |
+| `claude_code_version` | `version` trong transcript | như `surface` |
+| `branch` | git ở `cwd` hiện tại khi nó đổi (giữ nguyên nếu thư mục đó không phải repo); `gitBranch` trong transcript ở `Stop` | |
+| `project_dir` | thư mục phiên được mở: `$CLAUDE_PROJECT_DIR` (docs: "thư mục phiên bắt đầu", có cho command hook, không đổi khi `cd`), không có thì giá trị đã lưu, rồi `cwd` đầu tiên trong transcript, cuối cùng là `cwd` | mọi event |
+| `project`, `worktree` | git trong `project_dir`, khi nó đổi (project = tên thư mục checkout, giống cách hộp thư đặt tên); `cd` sau đó (scratchpad, `/tmp`) không bao giờ đổi tên phiên | |
+| `role` | `AGENTFLOW_ROLE` ([INBOX.vi.md](INBOX.vi.md)); hộp thư cũng đặt nó theo địa chỉ | mọi event |
+| `inbox_address`, `inbox_via` | hộp thư (`register()`), `channel` hoặc `hook` | |
+| `started`, `updated` | đặt ở lần ghi đầu; làm mới ở mỗi lần ghi | |
+| `ended`, `end_reason` | `SessionEnd` và `reason` của nó (`clear`, `resume`, `logout`, `prompt_input_exit`, `other`); một `SessionStart` sau đó (resume) xoá chúng | |
+| `name` | chưa điền: tên phiên chỉ có trong JSON của status line (`session_name`), repo này chưa đọc ([ADR 7](adr/0007-session-cards.md)) | |
+
+## Những gì có thể thiếu, và vì sao
+
+- **Effort và model ngay sau khi mở.** `SessionStart` không có effort và có thể thiếu model;
+  `UserPromptSubmit` không có cả hai (effort lấy từ `$CLAUDE_EFFORT` nếu có). Cả hai đến cùng `Stop`
+  đầu tiên, hoặc lần gọi tool đầu tiên nếu cài `--cards-tools`. Model không hỗ trợ effort thì không báo.
+- **Đổi `/model` hoặc `/effort` hiện ra ở cuối lượt kế tiếp** (`Stop`), hoặc ở lần gọi tool kế tiếp
+  với `--cards-tools`.
+- **% ngữ cảnh có thể trễ một lượt**: transcript "được ghi bất đồng bộ và có thể trễ", nên hook `Stop`
+  có thể đọc usage của câu trả lời trước. Dashboard tính trực tiếp từ transcript nó đang đọc, dùng
+  kích thước cửa sổ trong thẻ.
+- **% ngữ cảnh tính trên toàn bộ cửa sổ.** Là token `input + cache` ÷ `context_window_size`.
+  `used_percentage` của status line tính trên cửa sổ auto-compact (v2.1.336+), nên có thể cao hơn.
+- **Subagent** dùng chung session id. Trong subagent (input có `agent_id`), model, effort và cửa sổ là
+  của subagent, nên hook bỏ qua chúng và thẻ giữ giá trị của phiên chính.
+- **Kết thúc mà không có `SessionEnd`.** Crash, terminal bị kill hoặc đóng cửa sổ VS Code có thể không
+  chạy `SessionEnd`; thẻ không có `ended`, và sau 12 giờ không cập nhật thì hiện `stale`.
+- **Surface ngoài transcript.** `CLAUDE_CODE_ENTRYPOINT` không có trong docs nên không đọc.
+- **Thẻ cũ.** Thẻ do hộp thư ghi trước #40 chỉ có `address` và `via`; chúng được đọc thành
+  `inbox_address` và `inbox_via`, còn `project` và `role` bị thiếu thì lấy từ địa chỉ `project/role`
+  (`Gasbot/implementer`). Hộp thư vẫn ghi tên cũ trong một bản phát hành.
+- **Chi phí và rate limit** chỉ có trong JSON của status line: ngoài phạm vi.
+
+## Chi phí
+
+Mỗi hook là một lần khởi động `python3` cộng một lần ghi file nhỏ (73–95 ms mỗi event, đo trong
+container Linux với Python 3.13; chưa đo trên Mac), có khoá vì Claude
+Code chạy song song các hook của cùng một event. Lần ghi không đổi gì thì bỏ qua, trừ khi thẻ đã cũ
+hơn 15 s. `Stop` còn đọc 256 KiB cuối của transcript. `PreToolUse` chạy ở mỗi lần gọi tool, nên mặc
+định tắt: `Stop` đã mang model, effort, cửa sổ và chế độ quyền mỗi lượt một lần. `--cards-tools` cài
+nó dưới dạng hook `async` (không bao giờ làm chậm lần gọi tool) cho ai muốn thấy thay đổi giữa lượt.
+Mục `SessionEnd` không đặt `timeout`, nên ngân sách thoát 1,5 s không bị nâng lên.
+
+## Riêng tư và an toàn
+
+- Thẻ chỉ chứa các trường ở trên: không bao giờ có nội dung prompt, nội dung tin nhắn, tool input,
+  nội dung file hay bí mật. Transcript chỉ được đọc lấy `entrypoint`, `version`, `gitBranch` và
+  `message.usage`.
+- File 0600 trong thư mục 0700; symlink, file trên 64 KiB và thứ không phải object được coi là
+  "không có thẻ".
+- Hook không in gì, chuyển hướng mọi output, kết thúc bằng `|| true` và bắt mọi lỗi: nó không bao giờ
+  làm hỏng một prompt hay một lần gọi tool. Không có gì lắng nghe trên cổng mạng.

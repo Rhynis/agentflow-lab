@@ -76,7 +76,7 @@ select.btn{padding:5px 8px}
 .box.s-done .sig,.box.s-idle .sig{fill:#3d7f61}
 .box.s-waiting .sig{fill:var(--wait);animation:lamp 1.4s infinite}
 .box.s-error .sig{fill:var(--stop)}
-.box.s-stale{opacity:.5}
+.box.s-stale{opacity:.5} .box.s-ended{opacity:.4}
 .box.dim{opacity:.18}
 .pill .frame{fill:var(--ink)}
 .pill .name{font:500 12.5px var(--ui)}
@@ -125,7 +125,7 @@ textarea{width:100%;height:84px;resize:vertical;background:var(--ink);border:1px
 .slist .row2:hover{background:var(--board2)}
 .slist .row2.sel{background:var(--board2);box-shadow:inset 2px 0 var(--chalk)}
 .slist .l{width:9px;height:9px;border-radius:50%;background:var(--fog2)}
-.slist .l.working{background:var(--go)} .slist .l.waiting{background:var(--wait)} .slist .l.error{background:var(--stop)} .slist .l.idle,.slist .l.done{background:#3d7f61}
+.slist .l.working{background:var(--go)} .slist .l.waiting{background:var(--wait)} .slist .l.error{background:var(--stop)} .slist .l.idle,.slist .l.done{background:#3d7f61} .slist .l.ended{background:var(--fog)}
 .slist .nm{font-weight:600} .slist .sub{color:var(--fog);font-size:12px} .slist .rt{text-align:right;color:var(--fog);font-size:12px}
 .tag{display:inline-block;border:1px solid var(--rail2);border-radius:4px;padding:0 5px;font-size:11px;color:var(--fog);margin-left:6px;vertical-align:1px}
 .actions{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
