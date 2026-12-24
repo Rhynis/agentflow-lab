@@ -23,6 +23,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 - CI actions: `actions/checkout` v7, `actions/setup-python` v7 (#22).
+- CI (#42): `retry-capacity.yml` re-runs CI jobs that GitHub cancelled without ever giving them a
+  hosted runner (never a job that ran and failed, at most up to attempt 3); actions pinned to commit
+  SHAs; `timeout-minutes` on every job; a Python 3.9 job runs the tests of the stdlib inbox scripts
+  and hooks.
 - Dependencies: uvicorn 0.55.0, python-dotenv 1.2.4, fastapi 0.165.2, langchain-anthropic 1.9.0,
   pytest 9.2.0 (#24).
 
