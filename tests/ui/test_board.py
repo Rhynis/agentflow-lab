@@ -139,3 +139,24 @@ def test_language_switch(page):
     page.click('.lang button[data-lang="vi"]')
     expect(page.locator('.tabs button[data-pane="control"]')).not_to_have_text("Control")
     expect(page.locator("html")).to_have_attribute("lang", "vi")
+
+
+def test_cost_is_shown_as_an_estimate_in_header_list_and_detail(page, base):
+    reply = {
+        "type": "assistant",
+        "sessionId": "ui-cost",
+        "cwd": "/Users/you/code/billing",
+        "timestamp": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+        "message": {"id": "ui-m1", "model": "claude-opus-5-6", "content": [], "usage": {"input_tokens": 1_000_000}},  # $4
+    }
+    server.watcher.ingest(server.watcher.parsers[0], "/p/ui-cost.jsonl", [json.dumps(reply).encode()], quiet=False)
+    expect(page.locator("#m-cost")).to_have_text("$4.000")
+    expect(page.locator("#pricenote")).to_contain_text("API-equivalent estimate, not your bill (prices checked")
+    page.click('.tabs button[data-pane="sessions"]')
+    row = page.locator('.row2[data-id="cc:ui-cost"]')
+    expect(row).to_contain_text("$4.000")
+    row.click()
+    expect(page.locator("#stats")).to_contain_text("API-equivalent cost")
+    expect(page.locator("#stats")).to_contain_text("not your bill")
+    page.click('.lang button[data-lang="vi"]')
+    expect(page.locator("#stats")).to_contain_text("không phải hoá đơn")

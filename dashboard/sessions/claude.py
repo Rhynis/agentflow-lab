@@ -6,10 +6,11 @@ message.usage, message.model, message.id, message.stop_reason.
 Subagents live in <session>/subagents/*.jsonl (newer) or as isSidechain rows (older).
 """
 
-import os
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Protocol
+
+from agentflow import pricing, transcripts
 
 from .model import Activity, Session, parse_ts, short, text_of
 
@@ -25,14 +26,6 @@ class Store(Protocol):
         ...
 
 
-def fresh(f: Path, cutoff: float) -> bool:
-    """Return True when a file was modified after the cutoff."""
-    try:
-        return f.stat().st_mtime >= cutoff
-    except OSError:
-        return False
-
-
 class ClaudeParser:
     """Turns Claude Code transcript rows into session updates and activities."""
 
@@ -42,16 +35,11 @@ class ClaudeParser:
         """Watch these ~/.claude/projects-like folders."""
         self.roots = roots
         self.last: Session | None = None  # session touched by the most recent row
+        self.claims: dict[str, str] = {}  # message id -> the session that counts it
 
     def files(self, cutoff: float) -> Iterator[Path]:
-        """Yield transcripts modified after the cutoff."""
-        for root in self.roots:
-            if not root.is_dir():
-                continue
-            for proj in root.iterdir():
-                if proj.is_dir():
-                    yield from (f for f in proj.glob("*.jsonl") if fresh(f, cutoff))
-                    yield from (f for f in proj.glob("*/subagents/*.jsonl") if fresh(f, cutoff))
+        """Yield the transcripts of every session active after the cutoff."""
+        return transcripts.claude_files(self.roots, cutoff)
 
     def rows(self, store: Store, path: str, row: Row) -> Iterator[Hit]:
         """Apply one transcript row and yield the activities it produced."""
@@ -67,10 +55,10 @@ class ClaudeParser:
 
     @staticmethod
     def _session(store: Store, path: str, row: Row) -> Session:
-        sid = row.get("sessionId") or Path(path).stem
+        sid, agent = transcripts.identify(path, row)
         parent = None
-        if f"{os.sep}subagents{os.sep}" in path or row.get("isSidechain"):
-            parent, sid = sid, f"{sid}:{row.get('agentId') or Path(path).stem}"
+        if agent:
+            parent, sid = sid, f"{sid}:{agent}"
         s = store.get(sid, "claude", parent)
         s.set_cwd(row.get("cwd"))
         s.branch = row.get("gitBranch") or s.branch
@@ -95,8 +83,14 @@ class ClaudeParser:
             else:
                 yield {"type": "result", "ts": ts, "error": False, "text": short(text_of(c.get("content")), 600)}
 
-    @staticmethod
-    def _assistant(s: Session, row: Row, ts: float) -> Iterator[Activity]:
+    def _usage(self, s: Session, row: Row) -> None:
+        found = transcripts.usage_of(row)
+        if found and transcripts.claim(self.claims, found[0], s.id):
+            key, model, usage = found
+            s.add_claude_usage(key, dict(usage))
+            s.add_request(key, pricing.request_from_usage(model, usage, s.parent is not None))
+
+    def _assistant(self, s: Session, row: Row, ts: float) -> Iterator[Activity]:
         msg = row.get("message") or {}
         content = msg.get("content")
         if row.get("isApiErrorMessage"):
@@ -105,8 +99,7 @@ class ClaudeParser:
             return
         if msg.get("model") and not str(msg["model"]).startswith("<"):
             s.model = msg["model"]
-        if msg.get("usage"):
-            s.add_claude_usage(msg.get("id") or row.get("uuid") or str(ts), msg["usage"])
+        self._usage(s, row)
         s.waiting = False
         for c in content if isinstance(content, list) else []:
             if not isinstance(c, dict):

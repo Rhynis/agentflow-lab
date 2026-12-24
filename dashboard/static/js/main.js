@@ -4,7 +4,7 @@
 // =============================================================== stream
 let replaying=false, replayLeft=0;
 function handle(e){
-  if (e.kind==="hello"){ replayLeft=e.replay; animate=replayLeft===0; replaying=replayLeft>0; if(e.flow){ FLOW.flow=e.flow; drawFlow(); } setLamp("go"); return; }
+  if (e.kind==="hello"){ replayLeft=e.replay; animate=replayLeft===0; replaying=replayLeft>0; if(e.flow){ FLOW.flow=e.flow; drawFlow(); } if(e.pricing){ priceInfo=e.pricing; priceNote(); } setLamp("go"); return; }
   if (e.kind==="flow"){ FLOW.flow=e.flow; drawFlow(); return; }
   if (e.source==="lab") onLab(e); else if (e.source==="claude-code") onCC(e);
   if (replayLeft>0 && --replayLeft===0){ replaying=false; animate=true; setTimeout(fit,60); }

@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from helpers import fake_claude
 
@@ -18,11 +20,14 @@ def cli(tmp_path, monkeypatch):
     claude_bin.find_claude.cache_clear()
 
 
-def test_claude_cli_shares_a_real_session(cli):
+def test_claude_cli_shares_a_real_session(cli, tmp_path):
     assert llm.call("planner", "plan it") == "echo: plan it"
     assert llm.call("reviewer", "review it").endswith("resumed")  # same session -> --resume
     u = llm.usage_by_role["planner"]
     assert (u["in"], u["out"], u["cache_read"]) == (15, 7, 100)
+    (log,) = (tmp_path / "runs").glob("*/trace.jsonl")
+    calls = [e for e in map(json.loads, log.read_text().splitlines()) if e["kind"] == "llm_call"]
+    assert len(calls) == 2 and calls[0]["cli_session"] == calls[1]["cli_session"]  # the dashboard matches it to a transcript
 
 
 def test_claude_cli_errors_are_explained(cli, monkeypatch):

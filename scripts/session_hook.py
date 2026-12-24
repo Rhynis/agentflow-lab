@@ -9,6 +9,7 @@ Inside a subagent (`agent_id` present) model, effort and context window belong t
 skipped. Effort falls back to $CLAUDE_EFFORT, which the docs say holds the same level.
 From the transcript tail (SessionStart and UserPromptSubmit while still unknown, every Stop):
 entrypoint -> surface, version, gitBranch, and the last assistant usage -> context_used_pct.
+Every Stop also records the API-equivalent cost of the session and its subagents (agentflow/card_cost.py).
 The role is AGENTFLOW_ROLE (docs/INBOX.md). Project and worktree come from git in the launch folder
 ($CLAUDE_PROJECT_DIR, see session_card.project_dir), never from a later cwd; the branch follows cwd.
 Stdlib only, Python 3.9+.
@@ -25,7 +26,7 @@ from pathlib import Path
 from typing import IO, Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from agentflow import session_card  # noqa: E402
+from agentflow import card_cost, session_card  # noqa: E402
 
 EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "Stop", "SessionEnd")
 SUBAGENT_SKIPS = ("model", "effort", "context_window_size")
@@ -63,6 +64,18 @@ def _needs_transcript(event: str, card: Mapping[str, Any]) -> bool:
     return event in ("SessionStart", "UserPromptSubmit") and not (card.get("surface") and card.get("claude_code_version"))
 
 
+def cost_fields(data: Mapping[str, Any], session_id: str) -> tuple[dict[str, Any], tuple[str, ...]]:
+    """Cost fields for a Stop event; nothing when the transcript cannot be read (or read in time)."""
+    path = _str(data.get("transcript_path"))
+    if not path or data.get("agent_id"):
+        return {}, ()
+    try:
+        tally = card_cost.session_cost(path, session_id)
+    except Exception:  # noqa: BLE001 - a cost problem must not stop the rest of the card
+        return {}, ()
+    return card_cost.card_fields(tally) if tally else ({}, ())
+
+
 def run(data: Mapping[str, Any], env: Mapping[str, str] | None = None, now: float | None = None) -> bool:
     """Update the card of the session in a hook input; return True when the file was written."""
     event, sid = data.get("hook_event_name"), data.get("session_id")
@@ -83,7 +96,10 @@ def run(data: Mapping[str, Any], env: Mapping[str, str] | None = None, now: floa
         fields.update(session_card.git_facts(launch), project_dir=launch)
     if fields["cwd"] and fields["cwd"] != card.get("cwd"):  # the branch does; live git beats the transcript
         fields["branch"] = session_card.git_facts(fields["cwd"])["branch"] or fields.get("branch")
-    if event == "SessionStart":
+    if event == "Stop":
+        cost, clear = cost_fields(data, str(sid))
+        fields.update(cost)
+    elif event == "SessionStart":
         clear = ("ended", "end_reason")
     elif event == "SessionEnd":
         fields["ended"] = session_card.iso(ts)

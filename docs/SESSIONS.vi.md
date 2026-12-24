@@ -66,6 +66,7 @@ mang nó; trường bị thiếu không bao giờ xoá giá trị thẻ đã bi�
 | `role` | `AGENTFLOW_ROLE` ([INBOX.vi.md](INBOX.vi.md)); hộp thư cũng đặt nó theo địa chỉ | mọi event |
 | `inbox_address`, `inbox_via` | hộp thư (`register()`), `channel` hoặc `hook` | |
 | `started`, `updated` | đặt ở lần ghi đầu; làm mới ở mỗi lần ghi | |
+| `cost_usd`, `cost_checked`, `cost_unpriced_tokens` | ước tính quy đổi giá API cho phiên và subagent từ số token trong transcript, ngày của bảng giá, và số token chưa có giá ([COSTS.vi.md](COSTS.vi.md)) | mỗi `Stop` |
 | `ended`, `end_reason` | `SessionEnd` và `reason` của nó (`clear`, `resume`, `logout`, `prompt_input_exit`, `other`); một `SessionStart` sau đó (resume) xoá chúng | |
 | `name` | chưa điền: tên phiên chỉ có trong JSON của status line (`session_name`), repo này chưa đọc ([ADR 7](adr/0007-session-cards.md)) | |
 
@@ -89,14 +90,16 @@ mang nó; trường bị thiếu không bao giờ xoá giá trị thẻ đã bi�
 - **Thẻ cũ.** Thẻ do hộp thư ghi trước #40 chỉ có `address` và `via`; chúng được đọc thành
   `inbox_address` và `inbox_via`, còn `project` và `role` bị thiếu thì lấy từ địa chỉ `project/role`
   (`Gasbot/implementer`). Hộp thư vẫn ghi tên cũ trong một bản phát hành.
-- **Chi phí và rate limit** chỉ có trong JSON của status line: ngoài phạm vi.
+- **Rate limit** chỉ có trong JSON của status line: ngoài phạm vi. Chi phí được ước tính từ transcript
+  ([COSTS.vi.md](COSTS.vi.md)).
 
 ## Chi phí
 
 Mỗi hook là một lần khởi động `python3` cộng một lần ghi file nhỏ (73–95 ms mỗi event, đo trong
 container Linux với Python 3.13; chưa đo trên Mac), có khoá vì Claude
 Code chạy song song các hook của cùng một event. Lần ghi không đổi gì thì bỏ qua, trừ khi thẻ đã cũ
-hơn 15 s. `Stop` còn đọc 256 KiB cuối của transcript. `PreToolUse` chạy ở mỗi lần gọi tool, nên mặc
+hơn 15 s. `Stop` còn đọc 256 KiB cuối của transcript, và để tính chi phí thì đọc phần ghi thêm từ lần `Stop`
+trước (số đo ở [COSTS.vi.md](COSTS.vi.md)). `PreToolUse` chạy ở mỗi lần gọi tool, nên mặc
 định tắt: `Stop` đã mang model, effort, cửa sổ và chế độ quyền mỗi lượt một lần. `--cards-tools` cài
 nó dưới dạng hook `async` (không bao giờ làm chậm lần gọi tool) cho ai muốn thấy thay đổi giữa lượt.
 Mục `SessionEnd` không đặt `timeout`, nên ngân sách thoát 1,5 s không bị nâng lên.
@@ -105,7 +108,8 @@ Mục `SessionEnd` không đặt `timeout`, nên ngân sách thoát 1,5 s không
 
 - Thẻ chỉ chứa các trường ở trên: không bao giờ có nội dung prompt, nội dung tin nhắn, tool input,
   nội dung file hay bí mật. Transcript chỉ được đọc lấy `entrypoint`, `version`, `gitBranch` và
-  `message.usage`.
+  `message.usage`. File trạng thái chi phí cạnh thẻ (`sessions/.cost/`) giữ message id, model id, thời điểm
+  và số token.
 - File 0600 trong thư mục 0700; symlink, file trên 64 KiB và thứ không phải object được coi là
   "không có thẻ".
 - Hook không in gì, chuyển hướng mọi output, kết thúc bằng `|| true` và bắt mọi lỗi: nó không bao giờ

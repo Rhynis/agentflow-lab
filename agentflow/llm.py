@@ -42,6 +42,7 @@ class Reply:
     tokens_out: int = 0
     cache_read: int = 0
     cost_usd: float | None = None
+    cli_session: str | None = None
 
 
 def reset() -> None:
@@ -139,6 +140,7 @@ def _call_claude_cli(role: str, name: str, session: str, prompt: str) -> Reply:
         tokens_out=u.get("output_tokens") or 0,
         cache_read=u.get("cache_read_input_tokens") or 0,
         cost_usd=data.get("total_cost_usd"),
+        cli_session=data.get("session_id"),
     )
 
 
@@ -188,6 +190,7 @@ def call(role: str, prompt: str) -> str:
         tokens_out=reply.tokens_out,
         cache_read=reply.cache_read,
         cost_usd=reply.cost_usd,
+        cli_session=reply.cli_session,  # its transcript is a watched session too: do not add the cost twice
         prompt=prompt,
         reasoning=reply.reasoning,
         response=reply.text,

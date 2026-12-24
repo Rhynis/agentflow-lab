@@ -16,7 +16,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from .claude import Hit, Row, Store, fresh
+from agentflow.transcripts import fresh
+
+from .claude import Hit, Row, Store
 from .model import Activity, Session, parse_ts, short, tool_arg
 
 HOURS_PER_DAY = 24

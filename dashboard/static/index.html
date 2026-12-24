@@ -17,7 +17,7 @@
     <div class="meter"><small data-t="m_in"></small><b id="m-in">0</b></div>
     <div class="meter"><small data-t="m_out"></small><b id="m-out">0</b></div>
     <div class="meter"><small data-t="m_cache"></small><b id="m-cache">0</b></div>
-    <div class="meter"><small data-t="m_cost"></small><b id="m-cost">$0</b></div>
+    <div class="meter"><small data-t="m_cost"></small><b id="m-cost">—</b></div>
     <div class="meter"><small data-t="m_sess"></small><b id="m-sess">0</b></div>
     <div class="lang" role="group" aria-label="Language"><button data-lang="vi">VI</button><button data-lang="en">EN</button></div>
   </header>
@@ -32,6 +32,7 @@
         <button class="btn ghost" id="relayout" data-t="relayout"></button>
         <select class="btn" id="window" aria-label="session window"></select>
         <span class="hint" data-t="hint_canvas"></span>
+        <span class="hint" id="pricenote"></span>
       </div>
       <svg id="graph" viewBox="0 0 1500 880" preserveAspectRatio="xMidYMid meet" aria-label="Agent graph">
         <defs>
