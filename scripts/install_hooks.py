@@ -22,6 +22,8 @@ Safety:
 Open a NEW Claude Code session afterwards (running sessions do not reload hooks).
 """
 
+from __future__ import annotations  # Python 3.9: the CI 3.9 leg imports this to test the hook command it installs
+
 import argparse
 import json
 import shlex

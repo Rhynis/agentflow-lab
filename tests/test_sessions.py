@@ -1,6 +1,8 @@
 import json
 
+from agentflow import inbox
 from dashboard.sessions import SessionWatcher, project_of, to_markdown
+from dashboard.sessions.model import Session
 
 
 def lines(*rows):
@@ -140,3 +142,12 @@ def test_bad_lines_are_ignored():
     w, _ = watcher()
     w.ingest(w.parsers[0], "/p/x.jsonl", [b"not json", b"{}", b'{"type": "user"}'], quiet=False)
     assert all(s["usage"]["turns"] == 0 for s in w.snapshot())
+
+
+def test_session_card_shows_its_inbox_status(af_home):
+    inbox.register("sess-1", "qiki/planner", via="channel")
+    inbox.send("qiki/planner", "a", sender="owner")
+    s = Session("sess-1", "claude")
+    assert s.public()["inbox"]["address"] == "qiki/planner"
+    assert s.public()["inbox"]["pending"] == 1
+    assert Session("sess-9", "claude").public()["inbox"] is None
