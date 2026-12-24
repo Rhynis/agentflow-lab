@@ -213,3 +213,8 @@ def test_ledger_leaves_unreadable_files_and_rows_alone(tmp_path):
     assert transcripts.identify("/p/s9/subagents/agent-b.jsonl", {}) == ("s9", "agent-b")
     assert transcripts.timestamp("nope") is None and transcripts.timestamp(5) is None
     assert list(transcripts.claude_files([tmp_path / "absent"], time.time())) == []
+
+
+def test_rows_claude_code_writes_itself_are_not_a_model(projects, capsys):
+    write(projects / "s1.jsonl", row("m9", "<synthetic>", input_tokens=0, output_tokens=0), mode="a")
+    assert "<synthetic>" not in [r["key"] for r in report(capsys, "--by", "model")["rows"]]

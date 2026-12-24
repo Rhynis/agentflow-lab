@@ -122,6 +122,8 @@ def usage_of(row: Row) -> tuple[str, Any, Mapping[str, Any]] | None:
     msg = row.get("message")
     if not isinstance(msg, dict) or not isinstance(msg.get("usage"), dict):
         return None
+    if str(msg.get("model") or "").startswith("<"):  # "<synthetic>": written by Claude Code itself, no API request
+        return None
     key = msg.get("id") or row.get("uuid") or str(row.get("timestamp"))
     return str(key), msg.get("model"), msg["usage"]
 

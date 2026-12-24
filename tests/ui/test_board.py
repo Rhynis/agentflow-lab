@@ -160,3 +160,24 @@ def test_cost_is_shown_as_an_estimate_in_header_list_and_detail(page, base):
     expect(page.locator("#stats")).to_contain_text("not your bill")
     page.click('.lang button[data-lang="vi"]')
     expect(page.locator("#stats")).to_contain_text("không phải hoá đơn")
+
+
+def test_a_lab_call_that_is_also_a_watched_session_is_counted_once(page, base):
+    reply = {
+        "type": "assistant",
+        "sessionId": "ui-lab-cli",
+        "cwd": "/Users/you/code/lab",
+        "timestamp": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+        "message": {"id": "ui-m2", "model": "claude-opus-5-6", "content": [], "usage": {"input_tokens": 1_000_000}},  # $4
+    }
+    server.watcher.ingest(server.watcher.parsers[0], "/p/ui-lab-cli.jsonl", [json.dumps(reply).encode()], quiet=False)
+    expect(page.locator('.row2[data-id="cc:ui-lab-cli"]')).to_have_count(1)
+    before = float(page.locator("#m-cost").inner_text().lstrip("$"))
+
+    def lab_call(cli_session, usd):
+        call = {"source": "lab", "kind": "llm_call", "node": "coder", "model": "claude-cli:sonnet", "ts": time.time()}
+        server.bus.publish({**call, "cost_usd": usd, "cli_session": cli_session, "tokens_in": 1, "tokens_out": 1})
+
+    lab_call("ui-lab-cli", 4.0)  # the watched session above already holds this cost
+    lab_call(None, 0.5)  # an API call no transcript knows about
+    expect(page.locator("#m-cost")).to_have_text(f"${before + 0.5:.3f}")
