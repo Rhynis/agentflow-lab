@@ -1,0 +1,187 @@
+{
+  "total_count": 5,
+  "jobs": [
+    {
+      "id": 158412701504,
+      "name": "secrets",
+      "status": "completed",
+      "conclusion": "success",
+      "runner_name": "GitHub Actions 1000005138",
+      "run_attempt": 1,
+      "started_at": "2026-12-23T08:04:01Z",
+      "completed_at": "2026-12-23T08:04:06Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v7",
+          "conclusion": "success"
+        },
+        {
+          "name": "Secret scan (full history)",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v7",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 158412701868,
+      "name": "checks (macos-latest, 3.13)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "runner_name": "",
+      "run_attempt": 1,
+      "started_at": "2026-12-23T08:03:55Z",
+      "completed_at": "2026-12-23T08:18:55Z",
+      "steps": []
+    },
+    {
+      "id": 158412701899,
+      "name": "checks (ubuntu-latest, 3.11)",
+      "status": "completed",
+      "conclusion": "success",
+      "runner_name": "GitHub Actions 1000005141",
+      "run_attempt": 1,
+      "started_at": "2026-12-23T08:04:00Z",
+      "completed_at": "2026-12-23T08:05:15Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v7",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/setup-python@v7",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run pip install -r requirements-dev.txt",
+          "conclusion": "success"
+        },
+        {
+          "name": "Format",
+          "conclusion": "success"
+        },
+        {
+          "name": "Lint",
+          "conclusion": "success"
+        },
+        {
+          "name": "Type-check",
+          "conclusion": "success"
+        },
+        {
+          "name": "Tests + coverage (fails under 80%, fails on any skip)",
+          "conclusion": "success"
+        },
+        {
+          "name": "Browser test of the dashboard (one leg is enough)",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Dependency audit",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/setup-python@v7",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v7",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "id": 158412702006,
+      "name": "checks (macos-latest, 3.11)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "runner_name": "",
+      "run_attempt": 1,
+      "started_at": "2026-12-23T08:03:55Z",
+      "completed_at": "2026-12-23T08:18:55Z",
+      "steps": []
+    },
+    {
+      "id": 158412702134,
+      "name": "checks (ubuntu-latest, 3.13)",
+      "status": "completed",
+      "conclusion": "success",
+      "runner_name": "GitHub Actions 1000005142",
+      "run_attempt": 1,
+      "started_at": "2026-12-23T08:04:02Z",
+      "completed_at": "2026-12-23T08:05:46Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v7",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/setup-python@v7",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run pip install -r requirements-dev.txt",
+          "conclusion": "success"
+        },
+        {
+          "name": "Format",
+          "conclusion": "success"
+        },
+        {
+          "name": "Lint",
+          "conclusion": "success"
+        },
+        {
+          "name": "Type-check",
+          "conclusion": "success"
+        },
+        {
+          "name": "Tests + coverage (fails under 80%, fails on any skip)",
+          "conclusion": "success"
+        },
+        {
+          "name": "Browser test of the dashboard (one leg is enough)",
+          "conclusion": "success"
+        },
+        {
+          "name": "Dependency audit",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/setup-python@v7",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v7",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    }
+  ]
+}

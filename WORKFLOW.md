@@ -40,7 +40,12 @@ owner. The owner can revoke this at any time; record the revocation here.
 5. **Merge.** Only when CI is actually green on the head commit (`gh pr checks <N>`), no
    change request is open, and the review reproduced cleanly:
    `gh pr merge <N> --squash --match-head-commit <sha>`.
-6. **Verify on main.** CI green on the merge commit, then the smoke test:
+6. **Verify on main.** Wait until **every** CI job on the merge commit has a conclusion
+   (`gh run view <run-id> --json jobs`): "queued" or "in progress" is not a pass. A job GitHub
+   never gave a hosted runner (cancelled, `runner_name` empty, annotation "not acquired by
+   Runner") is re-run by `.github/workflows/retry-capacity.yml`, up to attempt 3; wait for that
+   attempt and report the final state, with the retry run's link. A job that ran and failed is
+   a real red and goes to the owner. Then the smoke test:
    `python run.py` (fake model), `python -m dashboard.server` → the board loads, the
    Sessions tab lists this machine's sessions, a demo run finishes "approved",
    `python scripts/simulate_sessions.py` shows four sessions with one sub-agent.

@@ -1,0 +1,56 @@
+# Re-run CI jobs that GitHub cancelled because no hosted runner picked them up (issue #42).
+# A job that ran and failed is never re-run: scripts/ci_retry_select.py decides, from the API.
+# workflow_run only fires for this file as it exists on the default branch (main).
+name: Retry CI jobs never acquired by a runner
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write  # list the run's jobs, re-run failed jobs
+      checks: read  # check-run annotations ("not acquired by Runner")
+      contents: read  # check out main for scripts/ci_retry_select.py (never the PR's code)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Re-run the jobs that never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          sel=scripts/ci_retry_select.py
+          mkdir -p .ci-retry/annotations
+          echo "CI run $RUN_ID attempt $ATTEMPT: https://github.com/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT"
+          gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" > .ci-retry/jobs.json
+          for id in $(python3 "$sel" failed .ci-retry/jobs.json); do
+            gh api "repos/$REPO/check-runs/$id/annotations?per_page=100" > ".ci-retry/annotations/$id.json"
+          done
+          python3 "$sel" select .ci-retry/jobs.json .ci-retry/annotations > .ci-retry/ids.txt
+          mapfile -t ids < .ci-retry/ids.txt
+          if [ "${#ids[@]}" -eq 0 ]; then exit 0; fi
+          gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs" --silent
+          next=$((ATTEMPT + 1))
+          echo "Requested attempt $next: https://github.com/$REPO/actions/runs/$RUN_ID/attempts/$next"
+          # The docs do not say whether "re-run failed jobs" includes cancelled jobs: check that it did.
+          for _ in $(seq 1 12); do
+            sleep 5
+            if gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$next/jobs?per_page=100" > .ci-retry/next.json \
+              && python3 "$sel" verify .ci-retry/jobs.json .ci-retry/next.json "${ids[@]}"; then
+              exit 0
+            fi
+          done
+          echo "::error::attempt $next did not re-run every selected job: re-run them by id (gh run rerun --job <id>)"
+          exit 1
