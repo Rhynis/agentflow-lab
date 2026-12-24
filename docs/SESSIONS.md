@@ -66,6 +66,7 @@ event carries it; a missing field never erases what the card already knows.
 | `role` | `AGENTFLOW_ROLE` ([INBOX.md](INBOX.md)); the inbox also sets it from its address | every event |
 | `inbox_address`, `inbox_via` | the inbox (`register()`), `channel` or `hook` | |
 | `started`, `updated` | set on the first write; refreshed on every write | |
+| `cost_usd`, `cost_checked`, `cost_unpriced_tokens` | API-equivalent estimate for the session and its subagents from the transcript token counts, the date of the prices, and tokens with no price ([COSTS.md](COSTS.md)) | every `Stop` |
 | `ended`, `end_reason` | `SessionEnd` and its `reason` (`clear`, `resume`, `logout`, `prompt_input_exit`, `other`); a later `SessionStart` (resume) clears them | |
 | `name` | not filled: the session name is only in the status-line JSON (`session_name`), which this repo does not read yet ([ADR 7](adr/0007-session-cards.md)) | |
 
@@ -89,14 +90,16 @@ event carries it; a missing field never erases what the card already knows.
 - **Old cards.** Cards written by the inbox before #40 have only `address` and `via`; they are read
   as `inbox_address` and `inbox_via`, and their missing `project` and `role` come from the
   `project/role` address (`Gasbot/implementer`). The inbox still writes the old names for one release.
-- **Cost and rate limits** are only in the status-line JSON: out of scope.
+- **Rate limits** are only in the status-line JSON: out of scope. Cost is estimated from the transcript
+  instead ([COSTS.md](COSTS.md)).
 
 ## Cost
 
 A hook is a `python3` start plus one small file write (73–95 ms per event, measured in a Linux
 container with Python 3.13; not measured on the Mac), under a lock because Claude
 Code runs the hooks of one event in parallel. A write that changes nothing is skipped unless the
-card is older than 15 s. `Stop` also reads the last 256 KiB of the transcript. `PreToolUse` would
+card is older than 15 s. `Stop` also reads the last 256 KiB of the transcript, and for the cost the part appended since the last
+`Stop` ([COSTS.md](COSTS.md) has the timings). `PreToolUse` would
 run on every tool call, so it is off by default: `Stop` already carries model, effort, window and
 permission mode once per turn. `--cards-tools` installs it as an `async` hook (it never delays a
 tool call) for owners who want changes to show mid-turn. The `SessionEnd` entry has no `timeout`,
@@ -105,7 +108,8 @@ so the 1.5 s exit budget is not raised.
 ## Privacy and safety
 
 - A card holds only the fields above: never prompt text, message bodies, tool input, file contents
-  or secrets. The transcript is read for `entrypoint`, `version`, `gitBranch` and `message.usage` only.
+  or secrets. The cost state next to it (`sessions/.cost/`) holds message ids, model ids, timestamps and
+  token counts. The transcript is read for `entrypoint`, `version`, `gitBranch` and `message.usage` only.
 - Files are 0600 in a 0700 folder; symlinks, files over 64 KiB and non-objects read as "no card".
 - The hook prints nothing, redirects all output, ends in `|| true` and catches every error: it never
   fails a prompt or a tool call. Nothing listens on a network port.

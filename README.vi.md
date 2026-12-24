@@ -29,6 +29,9 @@ chạy headless.
   `~/.agentflow/sessions/`: model, effort, chế độ quyền, surface, dự án/vai, % ngữ cảnh, phiên bản,
   đang mở hay đã đóng. `python3 scripts/agent_sessions.py --open` liệt kê chúng; dashboard hiện chúng.
   Xem [docs/SESSIONS.vi.md](docs/SESSIONS.vi.md).
+- **Ước tính chi phí.** Mỗi phiên Claude Code và subagent của nó được quy đổi theo giá niêm yết của API
+  từ số token, hiện trên bảng, trong `python3 scripts/agent_cost.py` và trên thẻ phiên. Là ước tính, không
+  phải hoá đơn. Xem [docs/COSTS.vi.md](docs/COSTS.vi.md).
 
 ![Bảng: lab bên trái, các phiên Claude Code và Codex bên phải](docs/screenshot.png)
 
@@ -110,10 +113,10 @@ dashboard/security.py kiểm tra Host/Origin và security header
 dashboard/sessions/   bộ đọc transcript Claude Code và Codex, watcher, xuất Markdown
 dashboard/static/     index.html, css/, js/ (i18n, board, panels, main)
 scripts/              dispatch.py, install_hooks.py, agent_send.py, inbox_hook.py, session_hook.py,
-                      agent_sessions.py, simulate_sessions.py
+                      agent_sessions.py, agent_cost.py, simulate_sessions.py
 run.py                chạy lab từ terminal
 tests/                pytest
-docs/                 DISPATCH.md, INBOX.md, SESSIONS.md, adr/, ảnh chụp
+docs/                 DISPATCH.md, INBOX.md, SESSIONS.md, COSTS.md, adr/, ảnh chụp
 ```
 
 ## Triển khai

@@ -4,7 +4,7 @@
 // =============================================================== i18n
 const I18N = {
   vi:{connecting:"đang kết nối",live:"đang nhận dữ liệu",running:"đang chạy",offline:"mất kết nối",error:"lỗi",
-    m_in:"Token vào",m_out:"Token ra",m_cache:"Cache đọc",m_cost:"Chi phí lab",m_sess:"Phiên",
+    m_in:"Token vào",m_out:"Token ra",m_cache:"Cache đọc",m_cost:"Chi phí quy đổi",m_sess:"Phiên",
     fit:"Vừa khung",relayout:"Xếp lại",hint_canvas:"Kéo khối để di chuyển, kéo nền để pan, cuộn để zoom",
     tab_control:"Điều khiển",tab_feed:"Hoạt động",tab_follow:"Theo dõi",
     run_title:"Chạy lab",task_ph:"Mô tả task cho planner, coder và reviewer. Để trống thì chạy bài mẫu roman_to_int.",
@@ -33,9 +33,12 @@ const I18N = {
     notify:"Báo cho tôi khi một phiên chờ cấp quyền, khi implementer headless xong, và khi run lab xong",
     n_wait:"{s} đang chờ bạn cấp quyền",n_done:"{s} đã xong lượt",n_run:"Run lab xong: {o}",
     replay_s:"Phát lại phiên",export:"Tải bản ghi .md",center:"Tìm trên bảng",stats_tok:"Token theo thời gian",stats_tools:"Công cụ dùng nhiều nhất",
+    cost_title:"Chi phí quy đổi theo giá API",cost_total:"Tổng",cost_main:"Phiên chính",cost_subagents:"Subagent",not_priced:"chưa tính giá",cost_codex:"Phiên Codex: chỉ đếm token, chưa tính giá.",
+    cost_note:"Ước tính quy đổi theo giá API, không phải hoá đơn của bạn (bảng giá ngày {d})",cost_stale:"bảng giá đã cũ hơn 60 ngày, cần kiểm tra lại",cost_unpriced:"+ {n} token chưa có giá",cost_assumed:"Có lượt ghi cache không rõ TTL: đã giả định 1 giờ (phiên chính), 5 phút (subagent).",
+    k_input:"Token vào",k_cache_write_5m:"Ghi cache 5 phút",k_cache_write_1h:"Ghi cache 1 giờ",k_cache_read:"Đọc cache",k_output:"Token ra",k_web_search:"Web search",
     errors:"lỗi",agent:"Agent",src_codex_vscode:"VS Code",src_codex_cli:"terminal",src_codex_exec:"headless"},
   en:{connecting:"connecting",live:"live",running:"running",offline:"disconnected",error:"error",
-    m_in:"Tokens in",m_out:"Tokens out",m_cache:"Cache read",m_cost:"Lab cost",m_sess:"Sessions",
+    m_in:"Tokens in",m_out:"Tokens out",m_cache:"Cache read",m_cost:"Est. cost",m_sess:"Sessions",
     fit:"Fit",relayout:"Re-layout",hint_canvas:"Drag boxes to move, drag background to pan, scroll to zoom",
     tab_control:"Control",tab_feed:"Activity",tab_follow:"Follow",
     run_title:"Run the lab",task_ph:"Describe a task for the planner, coder and reviewer. Leave empty to run the roman_to_int sample.",
@@ -64,6 +67,9 @@ const I18N = {
     notify:"Notify me when a session needs permission, a headless implementer finishes, or a lab run ends",
     n_wait:"{s} needs your permission",n_done:"{s} finished its turn",n_run:"Lab run finished: {o}",
     replay_s:"Replay session",export:"Download transcript .md",center:"Find on board",stats_tok:"Tokens over time",stats_tools:"Most used tools",
+    cost_title:"API-equivalent cost",cost_total:"Total",cost_main:"Main",cost_subagents:"Subagents",not_priced:"not priced",cost_codex:"Codex session: tokens only, not priced.",
+    cost_note:"API-equivalent estimate, not your bill (prices checked {d})",cost_stale:"prices are over 60 days old, check them",cost_unpriced:"+ {n} unpriced tokens",cost_assumed:"Some cache writes had no TTL: priced as 1 h (main) or 5 min (subagents).",
+    k_input:"Input",k_cache_write_5m:"5m cache write",k_cache_write_1h:"1h cache write",k_cache_read:"Cache read",k_output:"Output",k_web_search:"Web search",
     errors:"errors",agent:"Agent",src_codex_vscode:"VS Code",src_codex_cli:"terminal",src_codex_exec:"headless"}
 };
 let lang = (()=>{ try { return localStorage.getItem("agentflow.lang") || "vi"; } catch { return "vi"; } })();
@@ -77,6 +83,6 @@ function applyLang(){
   for (const n of nodes.values()) renderBox(n);
   for (const e of edges.values()) drawEdge(e);
   if (followId) renderFollow(true);
-  setLamp(lampState); queueList();
+  setLamp(lampState); queueList(); priceNote(); costTotal();
 }
 document.querySelectorAll(".lang button").forEach(b => b.onclick = () => { lang=b.dataset.lang; try{localStorage.setItem("agentflow.lang",lang);}catch{} applyLang(); });

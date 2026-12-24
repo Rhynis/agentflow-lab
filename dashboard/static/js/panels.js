@@ -12,7 +12,8 @@ function makeLab(){
   ensureEdge("lab:coder","lab:sandbox",{kind:"aux"}); ensureEdge("lab:sandbox","lab:gate",{kind:"aux"});
 }
 function modelNode(spec){ return ensureNode("model:"+shortModel(spec),{kind:"model",region:"all",pill:true,name:shortModel(spec)}); }
-let lastLab=null; const labTotals={in:0,out:0,cache:0,cost:0}; const labEvents=[];
+let lastLab=null; const labTotals={in:0,out:0,cache:0}; const labEvents=[];
+const labCost=new Map(); // lab cost by the Claude Code session that made the call ("" when unknown)
 function onLab(e){
   labEvents.push(e);
   const id = e.node && !["-","router"].includes(e.node) ? "lab:"+e.node : null; const n=id&&nodes.get(id);
@@ -30,7 +31,8 @@ function onLab(e){
     case "llm_call":{
       if(!n) break; const m=modelNode(e.model); pulse(id,m.id,COL.info,600); setTimeout(()=>pulse(m.id,id,COL.info,600), animate?650:0);
       n.tin+=e.tokens_in||0; n.tout+=e.tokens_out||0; n.cache+=e.cache_read||0; renderBox(n);
-      labTotals.in+=e.tokens_in||0; labTotals.out+=e.tokens_out||0; labTotals.cache+=e.cache_read||0; labTotals.cost+=e.cost_usd||0;
+      labTotals.in+=e.tokens_in||0; labTotals.out+=e.tokens_out||0; labTotals.cache+=e.cache_read||0;
+      if (e.cost_usd) labCost.set(e.cli_session||"", (labCost.get(e.cli_session||"")||0)+e.cost_usd);
       (n.data.events ||= []).push(e);
       feed(e,t(e.node),t("f_llm",{m:shortModel(e.model),s:e.duration_s,a:fmt(e.tokens_in),b:fmt(e.tokens_out),h:e.history_messages})); break;}
     case "tool_call":{
@@ -99,7 +101,7 @@ function refreshSessionVisibility(){ for (const [id,s] of sessData) sessionNode(
 setInterval(refreshSessionVisibility, 20000);
 function toolNode(name){ return ensureNode("tool:"+name,{kind:"tool",region:"cc",pill:true,name}); }
 function onCC(e){
-  const s=e.session; if(!s) return; const n=sessionNode(s); queueList(); const a=e.activity; if(!a) { totals(); return; }
+  const s=e.session; if(!s) return; const n=sessionNode(s); queueList(); const a=e.activity; if(!a) { if (followId===n.id) updateStats(); totals(); return; }
   const who=n.name;
   if (a.type==="prompt"){ const from=s.dispatch_from&&nodes.has("cc:"+s.dispatch_from)?"cc:"+s.dispatch_from:"owner"; pulse(from,n.id,from==="owner"?COL.wait:COL.chalk,850,from==="owner"?"":"dispatch"); feed(e,who,t("f_prompt")+": "+short(a.text,110)); }
   else if (a.type==="tool"){ const tn=toolNode(a.tool); tn.count++; renderBox(tn); pulse(n.id,tn.id,COL.chalk,600); feed(e,who,t("f_tool")+" "+a.tool+": "+short(a.text,90)); }
@@ -117,7 +119,43 @@ function onCC(e){
 function totals(){
   let i=labTotals.in,o=labTotals.out,c=labTotals.cache,ns=0;
   for (const n of nodes.values()) if (n.kind==="session" && !n.hidden){ i+=n.tin; o+=n.tout; c+=n.cache; ns++; }
-  $("#m-in").textContent=fmt(i); $("#m-out").textContent=fmt(o); $("#m-cache").textContent=fmt(c); $("#m-cost").textContent="$"+labTotals.cost.toFixed(3); $("#m-sess").textContent=ns;
+  $("#m-in").textContent=fmt(i); $("#m-out").textContent=fmt(o); $("#m-cache").textContent=fmt(c); $("#m-sess").textContent=ns;
+  costTotal();
+}
+
+// =============================================================== cost (docs/COSTS.md): an estimate at list price, never a bill
+let priceInfo=null;
+function money(v){ return v==null ? t("not_priced") : v>0&&v<0.001 ? "<$0.001" : "$"+v.toFixed(3); }
+function priceNote(){
+  const el=$("#pricenote"); if(!el||!priceInfo) return;
+  el.textContent=t("cost_note",{d:priceInfo.checked})+(priceInfo.stale?" · "+t("cost_stale"):"");
+  el.classList.toggle("warnnote",!!priceInfo.stale);
+}
+// Header: every visible session with its subagents, plus lab calls that none of those sessions already contains.
+function costTotal(){
+  let sum=0, priced=false, unpriced=0; const counted=new Set();
+  const visible=id=>{ const n=nodes.get("cc:"+id); return !!n&&!n.hidden; };
+  for (const n of nodes.values()){
+    if (n.kind!=="session"||n.hidden) continue; const s=n.data;
+    if (s.parent&&visible(s.parent)) continue; // its parent's total includes it
+    const c=s.cost; if(!c) continue; unpriced+=c.unpriced_tokens||0;
+    if (c.total!=null){ sum+=c.total; priced=true; counted.add(s.id); }
+  }
+  for (const [sid,usd] of labCost) if (!counted.has(sid)){ sum+=usd; priced=true; }
+  const el=$("#m-cost"); el.textContent=priced ? money(sum)+(unpriced?" + ?":"") : "—";
+  el.title=unpriced ? t("cost_unpriced",{n:fmt(unpriced)}) : "";
+}
+function costBlock(s){
+  const title=`<h4>${esc(t("cost_title"))}</h4>`;
+  if (s.agent==="codex") return title+`<div class="hint">${esc(t("cost_codex"))}</div>`;
+  const c=s.cost; if(!c||(c.total==null&&!c.unpriced_tokens)) return "";
+  const row=(k,v)=>`<span>${esc(k)}</span><div>${esc(v)}</div>`;
+  let rows=row(t("cost_total"),money(c.total));
+  if (!s.parent && (c.subagents!=null||c.subagent_tokens_unpriced)) rows+=row(t("cost_main"),money(c.main))+row(t("cost_subagents"),money(c.subagents));
+  for (const [m,v] of Object.entries(c.by_model||{})) rows+=row(shortModel(m), money(v.cost_usd)+(v.unpriced_tokens?"  "+t("cost_unpriced",{n:fmt(v.unpriced_tokens)}):""));
+  if (c.total!=null) for (const [k,v] of Object.entries(c.by_kind||{})) if (v) rows+=row(t("k_"+k),money(v));
+  const notes=[c.assumed_ttl?t("cost_assumed"):"", priceInfo?t("cost_note",{d:priceInfo.checked}):""].filter(Boolean);
+  return title+`<div class="kv">${rows}</div>${notes.map(x=>`<div class="hint">${esc(x)}</div>`).join("")}`;
 }
 let lampState="connecting";
 function setLamp(s){ lampState=s; const el=$("#lamp"); el.className="lamp "+({go:"go",run:"run",stop:"stop"}[s]||""); el.querySelector("span").textContent=t({go:"live",run:"running",stop:"error",offline:"offline"}[s]||"connecting"); }
@@ -164,7 +202,8 @@ function updateStats(){
     spark=`<h4>${esc(t("stats_tok"))}  <span class="hint">${fmtk(y1)}</span></h4><svg class="spark" viewBox="0 0 ${W2} ${H2}" preserveAspectRatio="none"><path class="area" d="${d} L${W2} ${H2} L0 ${H2} Z"/><path d="${d}"/></svg>`; }
   const tools=Object.entries(n.data.tools||{}).sort((a,b)=>b[1]-a[1]).slice(0,6), max=tools[0]?.[1]||1;
   const bars=tools.length?`<h4>${esc(t("stats_tools"))}</h4><div class="bars">${tools.map(([k,v])=>`<span>${esc(k)}</span><i style="width:${Math.max(4,v/max*100)}%"></i><span class="hint">${v}</span>`).join("")}</div>`:"";
-  el.innerHTML=spark+bars; el.style.display=(spark||bars)?"":"none";
+  const cost=costBlock(n.data);
+  el.innerHTML=cost+spark+bars; el.style.display=(cost||spark||bars)?"":"none";
 }
 function centerOn(n){ view.k=Math.max(view.k,1); view.x=W/2-n.x*view.k; view.y=H/2-n.y*view.k; applyView(); }
 async function replaySession(n){
@@ -209,6 +248,7 @@ function cardLine(s){ return [s.effort,s.permission_mode,ctxLabel(s),s.version?"
 // Agent inbox (docs/INBOX.md): the address a session listens on and its message counts. Never message bodies.
 function inboxLabel(b){ return `${t("inbox")} ${b.address||b.session}: ${b.pending} ${t("in_pending")} · ${b.delivered} ${t("in_delivered")} · ${b.rejected} ${t("in_rejected")}`; }
 let listFilter="all", listQueued=false;
+function rowCost(s){ if (s.agent==="codex") return t("not_priced"); const c=s.cost; if(!c||(c.total==null&&!c.unpriced_tokens)) return "—"; return money(c.total)+(c.total!=null&&c.unpriced_tokens?" + ?":""); }
 function queueList(){ if(listQueued) return; listQueued=true; requestAnimationFrame(()=>{ listQueued=false; renderList(); }); }
 function renderList(){
   const el=$("#slist"); if(!el) return;
@@ -222,7 +262,7 @@ function renderList(){
     if (q && ![s.project,s.worktree,s.branch,s.model,s.title,s.cwd,s.role,s.permission_mode,s.surface].join(" ").toLowerCase().includes(q)) return false;
     return true; }).sort((a,b)=>(b.data.last_ts||0)-(a.data.last_ts||0));
   el.innerHTML = rows.length ? rows.map(n=>{ const s=n.data; const ago=Math.round((Date.now()/1000-(s.last_ts||0))/60);
-    return `<div class="row2 ${n.id===followId?"sel":""}" data-id="${esc(n.id)}"><i class="l ${n.status}"></i><div><div class="nm">${esc(n.name)}<span class="tag">${s.agent==="codex"?"Codex":"Claude"}</span></div><div class="sub">${esc(short(s.title||s.last||"",70))}</div><div class="sub">${esc([shortModel(s.model),s.branch,srcLabel(s)].filter(Boolean).join("  "))}</div>${cardLine(s)?`<div class="sub">${esc(cardLine(s))}</div>`:""}${s.inbox?`<div class="sub">${esc(inboxLabel(s.inbox))}</div>`:""}</div><div class="rt">${fmtk(n.tin+n.tout)}<br>${ago<1?"<1":ago} min</div></div>`; }).join("")
+    return `<div class="row2 ${n.id===followId?"sel":""}" data-id="${esc(n.id)}"><i class="l ${n.status}"></i><div><div class="nm">${esc(n.name)}<span class="tag">${s.agent==="codex"?"Codex":"Claude"}</span></div><div class="sub">${esc(short(s.title||s.last||"",70))}</div><div class="sub">${esc([shortModel(s.model),s.branch,srcLabel(s)].filter(Boolean).join("  "))}</div>${cardLine(s)?`<div class="sub">${esc(cardLine(s))}</div>`:""}${s.inbox?`<div class="sub">${esc(inboxLabel(s.inbox))}</div>`:""}</div><div class="rt">${fmtk(n.tin+n.tout)}<br>${esc(rowCost(s))}<br>${ago<1?"<1":ago} min</div></div>`; }).join("")
     : `<div class="empty">${esc(t("no_sessions"))}</div>`;
   el.querySelectorAll(".row2").forEach(r=>r.onclick=()=>{ const n=nodes.get(r.dataset.id); if(n){ if(n.hidden){ windowH=12; fillWindowSelect(); refreshSessionVisibility(); } centerOn(n); select(n); } });
 }

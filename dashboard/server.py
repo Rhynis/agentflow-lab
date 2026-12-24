@@ -29,7 +29,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from agentflow import flow as flowcfg
-from agentflow import trace
+from agentflow import pricing, trace
 
 from .bus import EventBus
 from .presets import PRESETS, ROLE_KEYS
@@ -77,7 +77,15 @@ async def stream(request: Request) -> StreamingResponse:
     async def gen() -> AsyncIterator[str]:
         try:
             snap, lab = watcher.snapshot(), list(bus.lab_history)
-            yield _sse({"kind": "hello", "source": "server", "replay": len(snap) + len(lab), "flow": flowcfg.load()})
+            yield _sse(
+                {
+                    "kind": "hello",
+                    "source": "server",
+                    "replay": len(snap) + len(lab),
+                    "flow": flowcfg.load(),
+                    "pricing": pricing.price_info(),
+                }
+            )
             for s in snap:
                 yield _sse({"source": "claude-code", "kind": "cc_update", "session": s, "activity": None})
             for e in lab:
