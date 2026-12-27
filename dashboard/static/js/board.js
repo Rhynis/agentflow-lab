@@ -72,9 +72,18 @@ function ensureNode(id, o){
   } else { n.nameEl=S("text",{class:"name","text-anchor":"middle","dominant-baseline":"central"},g); }
   g.addEventListener("pointerenter",()=>focusNode(n)); g.addEventListener("pointerleave",()=>focusNode(null));
   g.addEventListener("keydown",e=>{ if(e.key==="Enter") select(n); });
-  nodes.set(id,n); renderBox(n);
+  helpNode(n); nodes.set(id,n); renderBox(n);
   if (!n.pinned && !n.home) layoutAll(); else place(n);
   return n;
+}
+// Which explanation (help.js) a box and each of its lines show.
+function helpNode(n){
+  const lab=n.kind==="lab";
+  n.g.dataset.help = lab ? "lab."+n.id.slice(4) : "node."+n.kind;
+  if (n.pill) return;
+  n.sig.dataset.help="list.status"; n.countEl.dataset.help="lab.count";
+  n.metaEl.dataset.help = lab ? "lab.meta" : "node.meta";
+  n.tokEl.dataset.help = lab ? "lab.tokens" : "node.tokens";
 }
 function nodeName(n){ return n.nameKey ? t(n.nameKey) : n.name; }
 function size(n){ if (!n.pill) return {w:BOX.w,h:BOX.h}; const w=Math.max(70, nodeName(n).length*7.2+28); return {w,h:PILL.h}; }
@@ -125,7 +134,7 @@ const edges = new Map();
 function edgeKey(a,b,tag=""){ return `${a}>${b}${tag?"#"+tag:""}`; }
 function ensureEdge(a,b,o={}){
   const k=edgeKey(a,b,o.tag); let e=edges.get(k);
-  if (!e){ e={k,a,b,kind:o.kind||"aux",labelKey:o.labelKey,label:o.label,route:o.route,flowKey:o.flowKey,count:0};
+  if (!e){ e={k,a,b,tag:o.tag,kind:o.kind||"aux",labelKey:o.labelKey,label:o.label,route:o.route,flowKey:o.flowKey,count:0};
     e.path=S("path",{class:"track "+(e.kind),"marker-end":e.kind==="aux"?"url(#ah-aux)":"url(#ah)"},gTrack);
     e.text=S("text",{class:"tlabel","text-anchor":"middle"},gLabel);
     edges.set(k,e); }
@@ -135,6 +144,10 @@ function ensureEdge(a,b,o={}){
 function removeEdge(k){ const e=edges.get(k); if(!e) return; e.path.remove(); e.text.remove(); e.handle?.remove(); edges.delete(k); }
 const edgesOf = id => [...edges.values()].filter(e=>e.a===id||e.b===id);
 function anchor(n,dir){ const w=n.w||BOX.w,h=n.h||BOX.h; return {left:[n.x-w/2,n.y,-1,0],right:[n.x+w/2,n.y,1,0],top:[n.x,n.y-h/2,0,-1],bottom:[n.x,n.y+h/2,0,1]}[dir]; }
+function edgeHelp(e){
+  if (e.labelKey) return "edge."+e.labelKey.slice(2); // e_pass -> edge.pass
+  return e.tag==="sub" ? "edge.task" : e.tag==="dispatch" ? "edge.dispatch" : "edge.count";
+}
 function drawEdge(e){
   const A=nodes.get(e.a), B=nodes.get(e.b); if(!A||!B||A.hidden||B.hidden){ e.path.style.display=e.text.style.display="none"; if(e.handle) e.handle.style.display="none"; return; }
   e.path.style.display=e.text.style.display=""; if(e.handle) e.handle.style.display="";
@@ -150,8 +163,9 @@ function drawEdge(e){
   e.text.setAttribute("x",m.x); e.text.setAttribute("y",m.y-6);
   const lbl = e.labelKey ? t(e.labelKey) : (e.label||"");
   e.text.textContent = lbl + (e.count>1 ? `  ×${e.count}` : "");
+  if (e.text.textContent){ e.text.dataset.help=edgeHelp(e); e.text.setAttribute("tabindex","0"); }
   if (e.flowKey && FLOW.choices[e.flowKey]?.length>1){
-    if (!e.handle){ e.handle=S("g",{class:"handle",tabindex:0,"aria-label":"change "+e.flowKey},gHandle); S("rect",{x:-5.5,y:-5.5,width:11,height:11,transform:"rotate(45)"},e.handle);
+    if (!e.handle){ e.handle=S("g",{class:"handle",tabindex:0,"aria-label":"change "+e.flowKey,"data-help":"edge.handle"},gHandle);S("rect",{x:-5.5,y:-5.5,width:11,height:11,transform:"rotate(45)"},e.handle);
       e.handle.addEventListener("pointerdown",ev=>startRetarget(ev,e)); e.handle.addEventListener("keydown",ev=>{ if(ev.key==="Enter") cycleFlow(e.flowKey); }); }
     const h=e.path.getPointAtLength(Math.max(0,len-14)); e.handle.setAttribute("transform",`translate(${h.x},${h.y})`);
   }
@@ -227,7 +241,8 @@ function renderFlowList(){
   const el=$("#flowlist"); if(!el||!FLOW.flow.start) return;
   const rows=[["k_start","start"],["k_gate_pass","gate.pass"],["k_gate_fail","gate.fail"],["k_rev","reviewer.revise"]];
   const nm = v => v==="end" ? t("end") : t(v);
-  el.innerHTML = rows.map(([lk,k])=>`<span>${esc(t(lk))}</span><b class="${FLOW.flow[k]!==FLOW.def[k]?"changed":""}">${esc(nm(FLOW.flow[k]))}</b>`).join("");
+  const help={start:"edge.start","gate.pass":"edge.pass","gate.fail":"edge.fail","reviewer.revise":"edge.revise"};
+  el.innerHTML = rows.map(([lk,k])=>`<span tabindex="0" data-help="${help[k]}">${esc(t(lk))}</span><b class="${FLOW.flow[k]!==FLOW.def[k]?"changed":""}">${esc(nm(FLOW.flow[k]))}</b>`).join("");
 }
 async function saveFlow(key,val){
   const res=await fetch("/api/flow",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({flow:{...FLOW.flow,[key]:val}})});

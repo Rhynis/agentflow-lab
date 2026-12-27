@@ -12,14 +12,15 @@
   <header>
     <div id="clock">--:--:--</div>
     <div class="title">Agentflow</div>
-    <div id="lamp" class="lamp"><i></i><span data-t="connecting"></span></div>
+    <div id="lamp" class="lamp" tabindex="0" data-help="head.lamp"><i></i><span data-t="connecting"></span></div>
     <div class="spacer"></div>
-    <div class="meter"><small data-t="m_in"></small><b id="m-in">0</b></div>
-    <div class="meter"><small data-t="m_out"></small><b id="m-out">0</b></div>
-    <div class="meter"><small data-t="m_cache"></small><b id="m-cache">0</b></div>
-    <div class="meter"><small data-t="m_cost"></small><b id="m-cost">—</b></div>
-    <div class="meter"><small data-t="m_sess"></small><b id="m-sess">0</b></div>
+    <div class="meter" tabindex="0" data-help="head.in"><small data-t="m_in"></small><b id="m-in">0</b></div>
+    <div class="meter" tabindex="0" data-help="head.out"><small data-t="m_out"></small><b id="m-out">0</b></div>
+    <div class="meter" tabindex="0" data-help="head.cache"><small data-t="m_cache"></small><b id="m-cache">0</b></div>
+    <div class="meter" tabindex="0" data-help="head.cost"><small data-t="m_cost"></small><b id="m-cost">—</b></div>
+    <div class="meter" tabindex="0" data-help="head.sess"><small data-t="m_sess"></small><b id="m-sess">0</b></div>
     <div class="lang" role="group" aria-label="Language"><button data-lang="vi">VI</button><button data-lang="en">EN</button></div>
+    <button class="btn help-btn" id="help-btn" aria-haspopup="dialog">?</button>
   </header>
 
   <main>
@@ -30,13 +31,13 @@
         <span class="hint" id="zl">100%</span>
         <button class="btn" id="zin" aria-label="zoom in">+</button>
         <button class="btn ghost" id="relayout" data-t="relayout"></button>
-        <select class="btn" id="window" aria-label="session window"></select>
+        <select class="btn" id="window" aria-label="session window" data-help="view.window"></select>
         <span class="range" id="range" hidden>
-          <label><span class="hint" data-t="from"></span> <input class="btn" type="date" id="from"></label>
-          <label><span class="hint" data-t="to"></span> <input class="btn" type="date" id="to"></label>
+          <label><span class="hint" data-t="from"></span> <input class="btn" type="date" id="from" data-help="view.range"></label>
+          <label><span class="hint" data-t="to"></span> <input class="btn" type="date" id="to" data-help="view.range"></label>
         </span>
         <span class="hint" data-t="hint_canvas"></span>
-        <span class="hint" id="pricenote"></span>
+        <span class="hint" id="pricenote" tabindex="0" data-help="view.pricenote"></span>
       </div>
       <svg id="graph" viewBox="0 0 1500 880" preserveAspectRatio="xMidYMid meet" aria-label="Agent graph">
         <defs>
@@ -83,8 +84,16 @@
           <button class="chip on" data-f="all" data-t="f_all"></button>
           <button class="chip" data-f="claude">Claude</button>
           <button class="chip" data-f="codex">Codex</button>
-          <button class="chip" data-f="active" data-t="f_active"></button>
-          <button class="chip" data-f="attention" data-t="f_attention"></button>
+          <button class="chip" data-f="active" data-t="f_active" data-help="list.filters"></button>
+          <button class="chip" data-f="attention" data-t="f_attention" data-help="list.filters"></button>
+        </div>
+        <div class="keys"><span id="keys-title"></span>
+          <span tabindex="0" data-help="list.status" data-ht></span>
+          <span tabindex="0" data-help="list.tokens" data-ht></span>
+          <span tabindex="0" data-help="list.cost" data-ht></span>
+          <span tabindex="0" data-help="list.ago" data-ht></span>
+          <span tabindex="0" data-help="list.card" data-ht></span>
+          <span tabindex="0" data-help="list.archived" data-ht></span>
         </div>
         <div class="slist" id="slist"></div>
       </div>
@@ -92,13 +101,13 @@
       <div class="pane" id="pane-follow"><div class="empty" data-t="follow_empty"></div></div>
       <div class="pane" id="pane-history">
         <div class="search">
-          <select class="btn" id="h-project" aria-label="project"></select>
-          <select class="btn" id="h-model" aria-label="model"></select>
-          <button class="chip on" data-m="sessions" data-t="h_sessions"></button>
-          <button class="chip" data-m="tokens" data-t="h_tokens"></button>
-          <button class="chip" data-m="cost" data-t="h_cost"></button>
+          <select class="btn" id="h-project" aria-label="project" data-help="hist.filters"></select>
+          <select class="btn" id="h-model" aria-label="model" data-help="hist.filters"></select>
+          <button class="chip on" data-m="sessions" data-t="h_sessions" data-help="hist.sessions"></button>
+          <button class="chip" data-m="tokens" data-t="h_tokens" data-help="hist.tokens"></button>
+          <button class="chip" data-m="cost" data-t="h_cost" data-help="hist.cost"></button>
         </div>
-        <h4 class="pad" id="h-range"></h4>
+        <h4 class="pad" id="h-range" tabindex="0" data-help="hist.chart"></h4>
         <div class="daily" id="daily"></div>
         <p class="hint pad" data-t="h_note"></p>
       </div>
@@ -106,11 +115,14 @@
   </main>
 </div>
 <div id="toast" role="status"></div>
+<dialog id="legend"></dialog>
+<div id="tip" role="tooltip" hidden></div>
 
 <script src="static/js/i18n.js"></script>
 <script src="static/js/board.js"></script>
 <script src="static/js/panels.js"></script>
 <script src="static/js/history.js"></script>
+<script src="static/js/help.js"></script>
 <script src="static/js/main.js"></script>
 </body>
 </html>

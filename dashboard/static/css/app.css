@@ -155,5 +155,21 @@ h4.pad{margin:10px 0 6px;font:600 13px var(--display);color:var(--fog)}
 .day b{font-weight:500;min-width:52px;text-align:right}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--board2);border:1px solid var(--rail2);padding:9px 16px;border-radius:8px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:9;max-width:70vw}
 #toast.on{opacity:1}
+/* explanations: tooltip, "?" legend and the list's column key (help.js) */
+.meter small,.kv span[data-help],.keys span[data-help],.stats h4 span[data-help],h4.pad[data-help]{text-decoration:underline dotted var(--fog2);text-underline-offset:3px}
+.meter,.lamp,.keys span[data-help],.kv span[data-help]{cursor:help}
+.help-btn{min-width:30px;font-weight:650}
+.keys{display:flex;gap:4px 10px;flex-wrap:wrap;padding:6px 16px;border-bottom:1px solid var(--rail);font-size:11.5px;color:var(--fog)}
+#tip{position:fixed;z-index:20;width:min(360px,calc(100vw - 16px));overflow:auto;background:var(--board2);border:1px solid var(--rail2);border-radius:8px;padding:10px 12px;font-size:12.5px;box-shadow:0 8px 24px rgba(0,0,0,.45);overflow-wrap:anywhere}
+#tip.through{pointer-events:none}
+.help-entry+.help-entry,.help-extra{margin-top:8px;padding-top:8px;border-top:1px solid var(--rail)}
+.help-entry p,.help-extra{margin:4px 0 0}
+.help-label{color:var(--fog)}
+#legend{width:min(760px,calc(100vw - 24px));max-height:calc(100vh - 24px);padding:0 18px 18px;background:var(--board);color:var(--chalk);border:1px solid var(--rail2);border-radius:10px;overflow-wrap:anywhere}
+#legend::backdrop{background:rgba(8,13,17,.7)}
+.help-head{position:sticky;top:0;display:flex;gap:12px;align-items:center;justify-content:space-between;padding:12px 0;background:var(--board);border-bottom:1px solid var(--rail)}
+.help-head h2{margin:0;font:600 18px var(--display)}
+#legend h3{margin:18px 0 8px;font:600 15px var(--display);color:var(--fog)}
+#legend .help-entry{margin:0 0 12px;padding:0;border:0}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media (max-width:900px){main{grid-template-columns:1fr;grid-template-rows:60vh 1fr}#stage{border-right:0;border-bottom:1px solid var(--rail)}header .meter:nth-of-type(n+4){display:none}}

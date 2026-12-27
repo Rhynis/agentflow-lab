@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Explanations on the board (#47), in Vietnamese and English: what each metric, field, box and arrow
+  is, how it is computed, where the data comes from and its caveats. Shown in a tooltip on hover and
+  keyboard focus (Esc closes it) and all on one page behind the new "?" button.
 - Session history (#46): `~/.agentflow/history.sqlite3` keeps every Claude Code and Codex session's
   numbers (never prompt, reply or tool text) beyond the live lookback and after its transcript is
   deleted. Board windows 1 h to all, or a date range; archived marker; per-day chart by project and
