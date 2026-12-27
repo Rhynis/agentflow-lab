@@ -29,6 +29,9 @@ script that hands work from a planner session to a headless implementer.
   `~/.agentflow/sessions/`: model, effort, permission mode, surface, project/role, context %, version,
   open or ended. `python3 scripts/agent_sessions.py --open` lists them; the dashboard shows them.
   See [docs/SESSIONS.md](docs/SESSIONS.md).
+- **Cost estimate.** Each Claude Code session and its subagents priced at API list price from their token
+  counts, on the board, in `python3 scripts/agent_cost.py` and on the card. An estimate, not your bill.
+  See [docs/COSTS.md](docs/COSTS.md).
 
 ![The board: the lab on the left, Claude Code and Codex sessions on the right](docs/screenshot.png)
 
@@ -106,16 +109,17 @@ skipped test.
 
 ```
 agentflow/            the lab: graph.py, flow.py, llm.py (providers, sessions, tokens), trace.py, fake.py;
-                      inbox.py + inbox_channel.py (agent inbox), session_card.py (session cards); stdlib only
+                      inbox.py + inbox_channel.py (agent inbox), session_card.py (session cards),
+                      pricing.py + transcripts.py + card_cost.py (cost estimate); stdlib only
 dashboard/server.py   FastAPI app, SSE stream, endpoints
 dashboard/security.py Host/Origin checks and security headers
 dashboard/sessions/   Claude Code and Codex transcript parsers, the file watcher, Markdown export
 dashboard/static/     index.html, css/, js/ (i18n, board, panels, main)
 scripts/              dispatch.py, install_hooks.py, agent_send.py, inbox_hook.py, session_hook.py,
-                      agent_sessions.py, simulate_sessions.py
+                      agent_sessions.py, agent_cost.py, simulate_sessions.py
 run.py                the lab from the terminal
 tests/                pytest
-docs/                 DISPATCH.md, INBOX.md, SESSIONS.md, adr/, screenshots
+docs/                 DISPATCH.md, INBOX.md, SESSIONS.md, COSTS.md, adr/, screenshots
 ```
 
 ## Deployment

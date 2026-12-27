@@ -44,6 +44,7 @@ a.btn{text-decoration:none;display:inline-block}
 .btn.primary:disabled{opacity:.45;cursor:not-allowed}
 .btn.ghost{background:transparent}
 .hint{color:var(--fog);font-size:12px}
+.warnnote{color:var(--wait)}
 select.btn{padding:5px 8px}
 
 /* svg */

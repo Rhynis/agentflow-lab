@@ -59,7 +59,7 @@ jobs:
           python-version: "3.9"
       - run: pip install pytest==8.4.2  # pytest 9 needs Python 3.10; the tests need nothing else
       - name: Tests of the stdlib inbox scripts and hooks (python3 on PATH is 3.9)
-        run: python -m pytest -q tests/test_inbox.py tests/test_inbox_channel.py tests/test_agent_send.py tests/test_hooks.py tests/test_session_hook.py
+        run: python -m pytest -q tests/test_inbox.py tests/test_inbox_channel.py tests/test_agent_send.py tests/test_hooks.py tests/test_session_hook.py tests/test_pricing.py
 
   secrets:
     runs-on: ubuntu-latest

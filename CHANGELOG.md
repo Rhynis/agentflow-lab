@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Cost estimate (#44): every watched Claude Code session and its subagents priced at API list price
+  (`agentflow/pricing.json`, checked 2026-12-24), in the dashboard, `scripts/agent_cost.py` and the
+  session card (`cost_usd`, `cost_checked`, `cost_unpriced_tokens`, on `Stop`). Not a bill.
+  docs/COSTS.md.
 - Session cards (#40): `install_hooks.py --cards` installs `scripts/session_hook.py` on `SessionStart`,
   `UserPromptSubmit`, `Stop` and `SessionEnd` (`--cards-tools` adds an async `PreToolUse`). Each session
   gets `~/.agentflow/sessions/<id>.json` with model, effort, permission mode, surface, project/role,

@@ -4,16 +4,16 @@ No hooks needed: sessions from VS Code, the terminal, Claude Squad, `claude -p` 
 all write transcripts. The watcher reads the new part of each recent file once a second.
 """
 
-import json
 import logging
 import os
-import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
+
+from agentflow import pricing, transcripts
 
 from .claude import ClaudeParser, Hit, Row, Store
 from .codex import CodexParser
@@ -51,16 +51,6 @@ class Tail:
     buf: bytes = b""
 
 
-def sim_root() -> Path:
-    """Folder scripts/simulate_sessions.py writes to (AGENTFLOW_SIM_DIR overrides)."""
-    return Path(os.getenv("AGENTFLOW_SIM_DIR") or Path(tempfile.gettempdir()) / "agentflow-sim")
-
-
-def _dirs(var: str, default: Path, sim: str) -> list[Path]:
-    paths = [Path(p).expanduser() for p in os.getenv(var, str(default)).split(os.pathsep)]
-    return [*paths, sim_root() / sim]
-
-
 class SessionWatcher:
     """Keeps every recent session in memory and publishes each change."""
 
@@ -70,8 +60,8 @@ class SessionWatcher:
         self.lookback_h = float(os.getenv("CC_LOOKBACK_HOURS", "12"))
         home = Path.home()
         self.parsers: list[Parser] = [
-            ClaudeParser(_dirs("CLAUDE_PROJECTS_DIR", home / ".claude/projects", "projects")),
-            CodexParser(_dirs("CODEX_SESSIONS_DIR", home / ".codex/sessions", "codex"), self.lookback_h),
+            ClaudeParser(transcripts.claude_roots()),
+            CodexParser(transcripts.roots("CODEX_SESSIONS_DIR", home / ".codex/sessions", "codex"), self.lookback_h),
         ]
         self.sessions: dict[str, Session] = {}
         self.tails: dict[str, Tail] = {}
@@ -91,13 +81,33 @@ class SessionWatcher:
     def snapshot(self) -> list[dict[str, Any]]:
         """Return every session's public view."""
         with self.lock:
-            return [s.public() for s in self.sessions.values()]
+            return [self._view(s) for s in self.sessions.values()]
 
     def session(self, sid: str) -> tuple[dict[str, Any] | None, list[Activity]]:
         """Return one session's public view and its recent activity."""
         with self.lock:
             s = self.sessions.get(sid)
-            return (s.public(), list(s.recent)) if s else (None, [])
+            return (self._view(s), list(s.recent)) if s else (None, [])
+
+    def _view(self, s: Session) -> dict[str, Any]:
+        """Return a session's public view plus its cost split: main conversation, subagents, total."""
+        subagents, total = pricing.Tally(), pricing.Tally()
+        for child in list(self.sessions.values()):
+            if child.parent == s.id:
+                subagents.merge(child.tally)
+        total.merge(s.tally)
+        total.merge(subagents)
+        cost = {
+            "main": s.tally.cost_usd,
+            "subagents": subagents.cost_usd,
+            "total": total.cost_usd,
+            "by_model": total.by_model(),
+            "by_kind": total.by_kind(),
+            "unpriced_tokens": total.unpriced_tokens,
+            "subagent_tokens_unpriced": subagents.unpriced_tokens,
+            "assumed_ttl": total.assumed_ttl,
+        }
+        return {**s.public(), "cost": cost}
 
     def mark_waiting(self, sid: str, msg: str) -> None:
         """Flag a session as waiting for the user's permission (from the optional hook)."""
@@ -177,7 +187,7 @@ class SessionWatcher:
         hits: list[tuple[Session, Activity]] = []
         with self.lock:
             for raw in lines:
-                row = _json(raw)
+                row = transcripts.parse_line(raw)
                 if row is None:
                     continue
                 for s, act in parser.rows(self, path, row):
@@ -185,11 +195,13 @@ class SessionWatcher:
                 if parser.last is not None:
                     touched.setdefault(parser.last.id, parser.last)
                     parser.last = None
+            # a subagent's requests change its parent's totals
+            parents = {s.parent: self.sessions[s.parent] for s in touched.values() if s.parent in self.sessions}
         if not quiet:
             for s, act in hits:
                 self._emit(s, act)
             touched = {k: v for k, v in touched.items() if k not in {s.id for s, _ in hits}}
-        for s in touched.values():
+        for s in {**touched, **parents}.values():
             self._emit(s, None)
 
     @staticmethod
@@ -199,22 +211,14 @@ class SessionWatcher:
         return act
 
     def _emit(self, s: Session, act: Activity | None) -> None:
+        with self.lock:
+            view = self._view(s)
         self.publish(
             {
                 "source": "claude-code",
                 "kind": "cc_update",
-                "session": s.public(),
+                "session": view,
                 "activity": act,
                 "ts": act["ts"] if act else time.time(),
             }
         )
-
-
-def _json(raw: bytes) -> Row | None:
-    if not raw.strip():
-        return None
-    try:
-        row = json.loads(raw)
-    except json.JSONDecodeError:
-        return None
-    return row if isinstance(row, dict) else None

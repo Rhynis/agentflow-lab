@@ -55,6 +55,9 @@ FIELDS = (
     "end_reason",
     "transcript_path",
     "project_dir",
+    "cost_usd",
+    "cost_checked",
+    "cost_unpriced_tokens",
 )
 # Written by the inbox before cards existed (#38). Still written and read for one release.
 LEGACY = {"address": "inbox_address", "via": "inbox_via"}
@@ -100,15 +103,15 @@ def parse_iso(value: Any) -> float | None:
         return None
 
 
-def _read_raw(path: Path) -> Card:
+def _read_raw(path: Path, max_bytes: int | None = MAX_BYTES) -> Card:
     """Read a card file as stored: {} when missing, unreadable, a symlink, too large or not an object."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError:
         return {}
     with os.fdopen(fd, "rb") as f:
-        raw = f.read(MAX_BYTES + 1)
-    if len(raw) > MAX_BYTES:
+        raw = f.read(-1 if max_bytes is None else max_bytes + 1)
+    if max_bytes is not None and len(raw) > max_bytes:
         return {}
     try:
         obj = json.loads(raw)

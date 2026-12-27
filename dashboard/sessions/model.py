@@ -1,14 +1,12 @@
 """Session state and the small text helpers the transcript parsers share."""
 
 import json
-import re
 import time
 from collections import deque
-from datetime import datetime
-from pathlib import Path
 from typing import Any
 
-from agentflow import inbox, session_card
+from agentflow import inbox, pricing, session_card, transcripts
+from agentflow.transcripts import project_of
 
 Activity = dict[str, Any]
 
@@ -16,8 +14,6 @@ RECENT_ACTIVITY = 600
 SUMMARY_CHARS = 120
 TITLE_CHARS = 90
 INBOX_TTL_S = 2.0  # public() runs on every event; the inbox folders and the card are read at most this often
-GENERIC_LEAVES = ("backend", "frontend", "src", "app", "api", "web", "server", "client")
-WORKTREE_RE = re.compile(r"/([^/]+)/(?:\.worktrees|\.claude/worktrees|\.codex/worktrees|worktrees)/([^/]+)")
 
 
 def short(value: Any, n: int = 160) -> str:
@@ -27,27 +23,10 @@ def short(value: Any, n: int = 160) -> str:
     return s if len(s) <= n else s[: n - 1] + "…"
 
 
-def project_of(cwd: str | None) -> tuple[str, str | None]:
-    """Name a session by its folder: '/home/me/code/acme/.worktrees/i42/backend' -> ('acme', 'i42')."""
-    if not cwd:
-        return "?", None
-    m = WORKTREE_RE.search(cwd)
-    if m:
-        return m.group(1), m.group(2)
-    parts = [p for p in Path(cwd).parts if p != "/"]
-    while len(parts) > 1 and parts[-1] in GENERIC_LEAVES:
-        parts.pop()
-    return (parts[-1] if parts else "?"), None
-
-
 def parse_ts(value: Any) -> float:
     """Parse an ISO-8601 timestamp; fall back to now."""
-    if isinstance(value, str):
-        try:
-            return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
-        except ValueError:
-            pass
-    return time.time()
+    ts = transcripts.timestamp(value)
+    return time.time() if ts is None else ts
 
 
 def text_of(content: Any) -> str:
@@ -99,6 +78,8 @@ class Session:
         self.tok = {"in": 0, "out": 0, "cache_read": 0, "turns": 0}
         self.ctx_tokens = 0  # context of the latest assistant message: input + cache creation + cache read
         self._msg_usage: dict[str, tuple[int, int, int]] = {}
+        self.tally = pricing.Tally()  # tokens and cost per model; this conversation only, not its subagents
+        self._requests: dict[str, pricing.Request] = {}
         self._inbox: tuple[float, dict[str, Any] | None] = (float("-inf"), None)
         self._card: tuple[float, dict[str, Any] | None] = (float("-inf"), None)
 
@@ -147,6 +128,14 @@ class Session:
         self.tok["in"] += new[0] - old[0]
         self.tok["out"] += new[1] - old[1]
         self.tok["cache_read"] += new[2] - old[2]
+
+    def add_request(self, key: str, request: pricing.Request) -> None:
+        """Price one request. The same message id repeats: replace what it added, never add twice."""
+        old = self._requests.get(key)
+        if old:
+            self.tally.add(old, -1)
+        self._requests[key] = request
+        self.tally.add(request)
 
     def inbox(self) -> dict[str, Any] | None:
         """Return this session's inbox address and counts (agentflow/inbox.py), cached for INBOX_TTL_S."""
@@ -203,6 +192,9 @@ class Session:
             "usage": dict(self.tok),
             "tools": dict(self.tools),
             "errors": self.errors,
+            "cost_usd": self.tally.cost_usd,
+            "cost_by_model": self.tally.by_model(),
+            "unpriced_tokens": self.tally.unpriced_tokens,
             "inbox": self.inbox(),
             **self.card_view(),
         }
