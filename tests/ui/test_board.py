@@ -377,6 +377,31 @@ def test_board_labels_drop_the_date_of_a_model_id(page):
     expect(box(page, "Coder").locator("text.meta")).to_have_text("haiku-4-5")
 
 
+def _assert_clear_of_toolbar(page, when):
+    """No region title and no node box starts above the bottom of the toolbar."""
+    seen = page.evaluate("""() => {
+        const bar = document.querySelector('.toolbar').getBoundingClientRect();
+        const drawn = [...document.querySelectorAll('#graph .region-title, #graph g.box')].filter(e => e.getClientRects().length);
+        const under = drawn.filter(e => e.getBoundingClientRect().top < bar.bottom).map(e => e.textContent);
+        return {toolbarHeight: bar.height, drawn: drawn.length, under};
+    }""")
+    assert seen["drawn"] and seen["under"] == [], f"{when}: {seen}"
+
+
+@pytest.mark.parametrize("width", [600, 1280])
+def test_fit_keeps_the_board_clear_of_the_toolbar(page, width):
+    page.set_viewport_size({"width": width, "height": 800})  # a much taller window has room above the drawing
+    page.reload()
+    expect(page.locator("#pricenote")).to_contain_text("estimate")
+    page.wait_for_timeout(SETTLE_MS)  # the initial fit
+    _shot(page, f"fit-{width}")
+    _assert_clear_of_toolbar(page, f"initial fit at {width}px")
+    page.select_option("#window", "range")  # the date fields make the toolbar taller
+    page.click('.lang button[data-lang="vi"]')
+    page.click("#fit")
+    _assert_clear_of_toolbar(page, f"Fit at {width}px, date range shown, Vietnamese")
+
+
 @pytest.mark.parametrize("width", [900, 600])
 def test_a_narrow_window_keeps_the_cost_and_session_meters(page, width):
     page.set_viewport_size({"width": width, "height": 900})

@@ -49,8 +49,15 @@ function zoomAt(f,cx,cy){ const k=Math.min(3,Math.max(.3,view.k*f)), r=k/view.k;
 svg.addEventListener("wheel", e => { e.preventDefault(); const p=svgPt(e.clientX,e.clientY); zoomAt(Math.exp(-e.deltaY*.0015),p.x,p.y); }, {passive:false});
 $("#zin").onclick = () => zoomAt(1.2,W/2,H/2);
 $("#zout").onclick = () => zoomAt(1/1.2,W/2,H/2);
-function fit(){ const b=gView.getBBox(); if(!b.width) return; const pad=30, k=Math.min(2,Math.max(.3,Math.min((W-2*pad)/b.width,(H-2*pad)/b.height)));
-  view.k=k; view.x=(W-b.width*k)/2-b.x*k; view.y=(H-b.height*k)/2-b.y*k; applyView(); }
+// Fits the board into the viewBox. If the toolbar would cover it, fits it into the visible stage below the toolbar
+// instead; the toolbar is measured on each call because it wraps.
+function fit(){ const b=gView.getBBox(); if(!b.width) return;
+  const into=(a,z)=>{ const pad=30, k=Math.min(2,Math.max(.3,Math.min((z.x-a.x-2*pad)/b.width,(z.y-a.y-2*pad)/b.height)));
+    view.k=k; view.x=(a.x+z.x-b.width*k)/2-b.x*k; view.y=(a.y+z.y-b.height*k)/2-b.y*k; };
+  into({x:0,y:0},{x:W,y:H});
+  const r=svg.getBoundingClientRect(), free=svgPt(r.left,$(".toolbar").getBoundingClientRect().bottom);
+  if (view.y+b.y*view.k < free.y) into(free,svgPt(r.right,r.bottom));
+  applyView(); }
 $("#fit").onclick = fit;
 const POS_KEY="agentflow.pos.v2"; let saved={}; try{ saved=JSON.parse(localStorage.getItem(POS_KEY)||"{}"); }catch{}
 const persist = () => { try{ localStorage.setItem(POS_KEY,JSON.stringify(saved)); }catch{} };
