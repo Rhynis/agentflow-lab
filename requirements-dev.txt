@@ -121,7 +121,7 @@ mdurl==0.1.2
     # via markdown-it-py
 msgpack==1.2.4
     # via cachecontrol
-mypy==2.3.1
+mypy==2.5.0
     # via -r requirements-dev.in
 mypy-extensions==1.2.0
     # via
