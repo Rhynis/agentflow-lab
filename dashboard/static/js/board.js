@@ -49,14 +49,17 @@ function zoomAt(f,cx,cy){ const k=Math.min(3,Math.max(.3,view.k*f)), r=k/view.k;
 svg.addEventListener("wheel", e => { e.preventDefault(); const p=svgPt(e.clientX,e.clientY); zoomAt(Math.exp(-e.deltaY*.0015),p.x,p.y); }, {passive:false});
 $("#zin").onclick = () => zoomAt(1.2,W/2,H/2);
 $("#zout").onclick = () => zoomAt(1/1.2,W/2,H/2);
-// Fits the board into the viewBox. If the toolbar would cover it, fits it into the visible stage below the toolbar
-// instead; the toolbar is measured on each call because it wraps.
+// Fits the board into the viewBox. If the toolbar would cover it, or it is too big even at the smallest zoom, fits it
+// into the visible stage below the toolbar instead; the toolbar is measured on each call because it wraps.
+// A side that still cannot fit starts at the left or top edge (#59); otherwise it is centred.
 function fit(){ const b=gView.getBBox(); if(!b.width) return;
-  const into=(a,z)=>{ const pad=30, k=Math.min(2,Math.max(.3,Math.min((z.x-a.x-2*pad)/b.width,(z.y-a.y-2*pad)/b.height)));
-    view.k=k; view.x=(a.x+z.x-b.width*k)/2-b.x*k; view.y=(a.y+z.y-b.height*k)/2-b.y*k; };
+  const pad=30;
+  const at=(lo,hi,start,len)=>(len*view.k > hi-lo-2*pad ? lo+pad : (lo+hi-len*view.k)/2) - start*view.k;
+  const into=(a,z)=>{ view.k=Math.min(2,Math.max(.3,Math.min((z.x-a.x-2*pad)/b.width,(z.y-a.y-2*pad)/b.height)));
+    view.x=at(a.x,z.x,b.x,b.width); view.y=at(a.y,z.y,b.y,b.height); };
   into({x:0,y:0},{x:W,y:H});
   const r=svg.getBoundingClientRect(), free=svgPt(r.left,$(".toolbar").getBoundingClientRect().bottom);
-  if (view.y+b.y*view.k < free.y) into(free,svgPt(r.right,r.bottom));
+  if (view.y+b.y*view.k < free.y || b.width*view.k > W || b.height*view.k > H) into(free,svgPt(r.right,r.bottom));
   applyView(); }
 $("#fit").onclick = fit;
 const POS_KEY="agentflow.pos.v2"; let saved={}; try{ saved=JSON.parse(localStorage.getItem(POS_KEY)||"{}"); }catch{}
@@ -113,6 +116,38 @@ function renderBox(n){
 function place(n){ n.g.setAttribute("transform",`translate(${n.x},${n.y})`); for (const e of edgesOf(n.id)) drawEdge(e); }
 function setStatus(n,s){ n.status=s; renderBox(n); }
 
+// Session cards. A block is a root session followed by its descendants; a card is [node, column, y below the first].
+// A short board has three blocks per band, one column each.
+function banded(blocks){
+  const cards=[]; let top=0;
+  for (let i=0;i<blocks.length;i+=3){
+    const band=blocks.slice(i,i+3);
+    band.forEach((blk,c)=>blk.forEach((n,r)=>cards.push([n,c,top+r*100])));
+    top += Math.max(...band.map(b=>b.length))*100 + 20;
+  }
+  return {cards,height:top};
+}
+// cols columns: a block longer than rows wraps into several, and each block takes the highest free place.
+function packed(blocks,cols,rows){
+  const free=Array(cols).fill(0), cards=[];
+  for (const blk of blocks){
+    const w=Math.min(cols,Math.ceil(blk.length/rows)), h=Math.ceil(blk.length/w);
+    const tops=free.slice(0,cols-w+1).map((_,c)=>Math.max(...free.slice(c,c+w))), top=Math.min(...tops), c=tops.indexOf(top);
+    blk.forEach((n,i)=>cards.push([n,c+Math.floor(i/h),top+(i%h)*100]));
+    free.fill(top+h*100+20,c,c+w);
+  }
+  return {cards,height:Math.max(...free)};
+}
+const TALL=1220; // the height of one column of 12 cards: a board up to this keeps the banded look
+function sessionCards(blocks){
+  const short=banded(blocks); if (short.height<=TALL) return short.cards;
+  // the fewest columns that keep the whole drawing about as wide, in proportion, as the viewBox
+  for (let cols=3;;cols++){
+    const rows=Math.floor(((REG.cc.x+cols*215)*H/W-(REG.cc.y+115))/100), tall=packed(blocks,cols,rows);
+    if (tall.height<=rows*100+20) return tall.cards;
+  }
+}
+
 // automatic placement for dynamic nodes
 let batching=false; // true while many nodes are added: the caller lays them out once
 function layoutAll(){
@@ -122,18 +157,13 @@ function layoutAll(){
   const cols=Math.floor((W-240)/(Math.max(0,...models.map(n=>n.w))+12))+1, rows=Math.ceil(models.length/cols);
   const step=Math.min(230,(W-240)/Math.max(1,Math.min(cols,models.length)-1));
   models.forEach((n,i)=>{ n.x=120+(i%cols)*step; n.y=rows>1 ? 146-(rows-1-Math.floor(i/cols))*36 : 110; place(n); });
-  // sessions: mỗi phiên gốc là một cột, phiên con (implementer, subagent) xếp ngay bên dưới
+  // sessions: one block per root session, its implementers and subagents right after it
   const ss=[...nodes.values()].filter(n=>n.kind==="session"&&!n.hidden);
   const ids=new Set(ss.map(n=>n.id.slice(3)));
   const parentOf=n=>{ const p=n.data.parent||n.data.dispatch_from; return p&&ids.has(p)?p:null; };
   const kids=n=>ss.filter(c=>parentOf(c)===n.id.slice(3)).sort((a,b)=>a.order-b.order);
-  const blocks=ss.filter(n=>!parentOf(n)).sort((a,b)=>a.order-b.order).map(root=>{ const out=[]; const walk=(n,d)=>{ out.push([n,d]); kids(n).forEach(c=>walk(c,d+1)); }; walk(root,0); return out; });
-  let bandY=REG.cc.y+115;
-  for (let i=0;i<blocks.length;i+=3){
-    const band=blocks.slice(i,i+3);
-    band.forEach((blk,c)=>blk.forEach(([n],r)=>{ if(n.pinned) return; n.x=REG.cc.x+120+c*215; n.y=bandY+r*100; place(n); }));
-    bandY += Math.max(...band.map(b=>b.length))*100 + 20;
-  }
+  const blocks=ss.filter(n=>!parentOf(n)).sort((a,b)=>a.order-b.order).map(root=>{ const out=[]; const walk=n=>{ out.push(n); kids(n).forEach(walk); }; walk(root); return out; });
+  for (const [n,c,y] of sessionCards(blocks)){ if(n.pinned) continue; n.x=REG.cc.x+120+c*215; n.y=REG.cc.y+115+y; place(n); }
   // tool pills in sessions region, bottom
   const tools=[...nodes.values()].filter(n=>n.kind==="tool"&&!n.pinned).sort((a,b)=>a.name.localeCompare(b.name));
   tools.forEach((n,i)=>{ const c=i%6, r=Math.floor(i/6); n.x=REG.cc.x+75+c*105; n.y=REG.cc.y+REG.cc.h-70+r*40; place(n); });
