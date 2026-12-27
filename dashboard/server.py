@@ -157,14 +157,34 @@ def start_run(body: RunRequest) -> dict[str, bool]:
     return {"ok": True}
 
 
+_logged_bad_lines: set[tuple[Path, int]] = set()
+
+
+def _read_trace(path: Path) -> list[dict[str, Any]]:
+    """Parse a trace file, leaving out a last line that has no newline yet (still being written).
+
+    Any other line that does not parse is skipped and logged the first time it is seen.
+    """
+    events = []
+    # split on b"\n" only: the text of an event may contain other Unicode line separators
+    for number, line in enumerate(path.read_bytes().split(b"\n")[:-1], start=1):
+        try:
+            events.append(json.loads(line.decode("utf-8")))
+        except ValueError:
+            if (path, number) not in _logged_bad_lines:
+                _logged_bad_lines.add((path, number))
+                logger.warning("skipped unparsable line %d of %s", number, path)
+    return events
+
+
 @app.get("/api/runs")
 def list_runs() -> list[dict[str, Any]]:
     """List recent runs, newest first."""
     out = []
     for d in sorted(RUNS.glob("*/trace.jsonl"), reverse=True)[:RECENT_RUNS]:
-        lines = d.read_text(encoding="utf-8").splitlines()
-        first = json.loads(lines[0]) if lines else {}
-        last = json.loads(lines[-1]) if lines else {}
+        events = _read_trace(d)
+        first = events[0] if events else {}
+        last = events[-1] if events else {}
         out.append({"run_id": d.parent.name, "task": first.get("task", ""), "outcome": last.get("outcome")})
     return out
 
@@ -177,7 +197,7 @@ def get_run(run_id: str) -> list[dict[str, Any]]:
     p = RUNS / run_id / "trace.jsonl"
     if not p.exists():
         raise HTTPException(404, "No such run")
-    return [{"source": "lab", **json.loads(line)} for line in p.read_text(encoding="utf-8").splitlines()]
+    return [{"source": "lab", **event} for event in _read_trace(p)]
 
 
 # ------------------------------------------------------------------ flow
