@@ -12,8 +12,15 @@ function makeLab(){
   ensureEdge("lab:coder","lab:sandbox",{kind:"aux"}); ensureEdge("lab:sandbox","lab:gate",{kind:"aux"});
 }
 function modelNode(spec){ return ensureNode("model:"+shortModel(spec),{kind:"model",region:"all",pill:true,name:shortModel(spec)}); }
-let lastLab=null; const labTotals={in:0,out:0,cache:0}; const labEvents=[];
-const labCost=new Map(); // lab cost by the Claude Code session that made the call ("" when unknown)
+let lastLab=null; const labEvents=[];
+// lab tokens and cost by the Claude Code session that made the call ("" when unknown)
+const labTotals=new Map(), labCost=new Map();
+function addToHeader(e){
+  const sid=e.cli_session||"", sum=labTotals.get(sid)||{in:0,out:0,cache:0};
+  sum.in+=e.tokens_in||0; sum.out+=e.tokens_out||0; sum.cache+=e.cache_read||0; labTotals.set(sid,sum);
+  if (e.cost_usd) labCost.set(sid, (labCost.get(sid)||0)+e.cost_usd);
+}
+const isShown = sid => { const n=nodes.get("cc:"+sid); return !!n&&!n.hidden; };
 function onLab(e){
   labEvents.push(e);
   const id = e.node && !["-","router"].includes(e.node) ? "lab:"+e.node : null; const n=id&&nodes.get(id);
@@ -31,8 +38,7 @@ function onLab(e){
     case "llm_call":{
       if(!n) break; const m=modelNode(e.model); pulse(id,m.id,COL.info,600); setTimeout(()=>pulse(m.id,id,COL.info,600), animate?650:0);
       n.tin+=e.tokens_in||0; n.tout+=e.tokens_out||0; n.cache+=e.cache_read||0; renderBox(n);
-      labTotals.in+=e.tokens_in||0; labTotals.out+=e.tokens_out||0; labTotals.cache+=e.cache_read||0;
-      if (e.cost_usd) labCost.set(e.cli_session||"", (labCost.get(e.cli_session||"")||0)+e.cost_usd);
+      if (!e.replayed) addToHeader(e); // a replay shows the past again: it never changes the header totals
       (n.data.events ||= []).push(e);
       feed(e,t(e.node),t("f_llm",{m:shortModel(e.model),s:e.duration_s,a:fmt(e.tokens_in),b:fmt(e.tokens_out),h:e.history_messages})); break;}
     case "tool_call":{
@@ -115,8 +121,9 @@ function onCC(e){
 
 // =============================================================== totals / lamp / feed
 function totals(){
-  let i=labTotals.in,o=labTotals.out,c=labTotals.cache,ns=0;
+  let i=0,o=0,c=0,ns=0;
   for (const n of nodes.values()) if (n.kind==="session" && !n.hidden){ i+=n.tin; o+=n.tout; c+=n.cache; ns++; }
+  for (const [sid,lab] of labTotals) if (!isShown(sid)){ i+=lab.in; o+=lab.out; c+=lab.cache; } // a shown session already holds its tokens
   $("#m-in").textContent=fmt(i); $("#m-out").textContent=fmt(o); $("#m-cache").textContent=fmt(c); $("#m-sess").textContent=ns;
   costTotal();
 }
@@ -132,10 +139,9 @@ function priceNote(){
 // Header: every visible session with its subagents, plus lab calls that none of those sessions already contains.
 function costTotal(){
   let sum=0, priced=false, unpriced=0; const counted=new Set();
-  const visible=id=>{ const n=nodes.get("cc:"+id); return !!n&&!n.hidden; };
   for (const n of nodes.values()){
     if (n.kind!=="session"||n.hidden) continue; const s=n.data;
-    if (s.parent&&visible(s.parent)) continue; // its parent's total includes it
+    if (s.parent&&isShown(s.parent)) continue; // its parent's total includes it
     const c=s.cost; if(!c) continue; unpriced+=c.unpriced_tokens||0;
     if (c.total!=null){ sum+=c.total; priced=true; counted.add(s.id); }
   }

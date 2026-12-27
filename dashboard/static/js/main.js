@@ -23,7 +23,7 @@ $("#run").onclick = async () => { $("#run").disabled=true;
   if(!res.ok){ toast(res.status===409?t("busy"):(await res.json()).detail); $("#run").disabled=false; } };
 $("#replay").onclick = async () => { const id=$("#runs").value; if(!id) return toast(t("pick_run"));
   const evs=await (await fetch("/api/runs/"+id)).json(); animate=true;
-  for (const e of evs){ e.ts=Date.now()/1000; onLab(e); await new Promise(r=>setTimeout(r, e.kind==="llm_call"?1000:e.kind==="tool_call"?800:300)); } };
+  for (const e of evs){ e.ts=Date.now()/1000; e.replayed=true; onLab(e);await new Promise(r=>setTimeout(r, e.kind==="llm_call"?1000:e.kind==="tool_call"?800:300)); } };
 let toastT; function toast(s){ const el=$("#toast"); el.textContent=s; el.classList.add("on"); clearTimeout(toastT); toastT=setTimeout(()=>el.classList.remove("on"),3600); }
 setInterval(()=>{ $("#clock").textContent=new Date().toTimeString().slice(0,8); },1000);
 
