@@ -207,6 +207,59 @@ def test_a_lab_call_that_is_also_a_watched_session_is_counted_once(page, base):
     expect(page.locator("#m-cost")).to_have_text(f"${before + 0.5:.3f}")
 
 
+def test_lab_tokens_that_are_also_a_watched_session_are_counted_once(page, base):
+    reply = {
+        "type": "assistant",
+        "sessionId": "ui-lab-tok",
+        "cwd": "/Users/you/code/lab",
+        "timestamp": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+        "message": {
+            "id": "ui-m3",
+            "model": "claude-opus-5-6",
+            "content": [],
+            "usage": {"input_tokens": 2000, "output_tokens": 300, "cache_read_input_tokens": 40_000},
+        },
+    }
+    server.watcher.ingest(server.watcher.parsers[0], "/p/ui-lab-tok.jsonl", [json.dumps(reply).encode()], quiet=False)
+    expect(page.locator('.row2[data-id="cc:ui-lab-tok"]')).to_have_count(1)
+    before = {k: int(page.locator(f"#m-{k}").inner_text().replace(",", "")) for k in ("in", "out", "cache")}
+
+    def lab_call(cli_session, tokens_in, tokens_out, cache_read):
+        call = {"source": "lab", "kind": "llm_call", "node": "coder", "model": "claude-cli:sonnet", "ts": time.time()}
+        tokens = {"tokens_in": tokens_in, "tokens_out": tokens_out, "cache_read": cache_read}
+        server.bus.publish({**call, **tokens, "cli_session": cli_session})
+
+    lab_call("ui-lab-tok", 2000, 300, 40_000)  # the watched session above already holds these tokens
+    lab_call(None, 7, 5, 3)  # an API call no transcript knows about
+    for key, extra in (("in", 7), ("out", 5), ("cache", 3)):
+        expect(page.locator(f"#m-{key}")).to_have_text(f"{before[key] + extra:,}")
+
+
+def test_replaying_a_finished_run_leaves_the_header_unchanged(page, base):
+    run_id = "20260101-000000-replay"
+    call = {"kind": "llm_call", "node": "coder", "model": "claude-cli:sonnet", "duration_s": 1, "history_messages": 0}
+    events = [
+        {"kind": "run_start", "node": "-", "task": "an old run", "ts": time.time()},
+        {**call, "tokens_in": 11, "tokens_out": 13, "cache_read": 17, "cost_usd": 0.25, "cli_session": "ui-unwatched"},
+        {"kind": "run_end", "node": "-", "outcome": "approved", "iterations": 97, "ts": time.time()},
+    ]
+    trace_file = server.RUNS / run_id / "trace.jsonl"
+    trace_file.parent.mkdir()
+    trace_file.write_text("".join(json.dumps(e) + "\n" for e in events))
+    page.reload()
+    expect(page.locator(f'#runs option[value="{run_id}"]')).to_have_count(1)
+    page.wait_for_timeout(SETTLE_MS)  # the stream's backlog of lab events reaches the header first
+
+    def header():
+        return {k: page.locator(f"#m-{k}").inner_text() for k in ("in", "out", "cache", "cost", "sess")}
+
+    before = header()
+    page.select_option("#runs", run_id)
+    page.click("#replay")
+    expect(page.locator("#toast")).to_contain_text("after 97 coder attempts")  # the last event was replayed
+    assert header() == before
+
+
 # ------------------------------------------------------------------ history (#46)
 def test_the_seven_day_window_lists_an_archived_session(page, base):
     page.click('.tabs button[data-pane="sessions"]')
