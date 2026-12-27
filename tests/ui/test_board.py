@@ -339,3 +339,49 @@ def test_retention_note_follows_the_settings_file(page, base):
     with page.expect_response("**/api/retention"):
         page.reload()
     expect(note).to_be_hidden()  # stays dismissed
+
+
+# ------------------------------------------------------------------ board labels (#54)
+DATED = "claude-haiku-4-5-20251001"
+MODELS = f"""{DATED} claude-haiku-5-5 claude-opus-5-6 claude-opus-5 claude-sonnet-5-6 claude-sonnet-5 claude-fable-5-2
+    claude-fable-5 claude-cli:sonnet ollama:qwen3:8b fake:demo gpt-5.1-codex-max gpt-5.1-codex-mini""".split()
+
+
+def _shot(page, name):
+    if folder := os.environ.get("AGENTFLOW_SCREENSHOT_DIR"):  # set only to show a change before and after
+        page.screenshot(path=Path(folder) / f"{name}.png")
+
+
+def test_thirteen_model_labels_do_not_overlap(page):
+    page.evaluate("specs => specs.forEach(modelNode)", MODELS)
+    page.click("#fit")
+    _shot(page, "board-models")
+    pills = [(p.text_content(), p.bounding_box()) for p in page.locator('g.box[data-help="node.model"]').all()]
+    assert len(pills) >= 13
+    overlaps = [
+        (a, b)
+        for i, (a, p) in enumerate(pills)
+        for b, q in pills[i + 1 :]
+        if p["x"] < q["x"] + q["width"] and q["x"] < p["x"] + p["width"]
+        if p["y"] < q["y"] + q["height"] and q["y"] < p["y"] + p["height"]
+    ]
+    assert overlaps == []
+
+
+def test_board_labels_drop_the_date_of_a_model_id(page):
+    session = {"id": "ui-dated", "project": "dated", "model": DATED, "status": "working", "last_ts": time.time()}
+    run = {"kind": "run_start", "node": "-", "task": "dated", "roles": {"coder": {"model": f"anthropic:{DATED}"}}}
+    page.evaluate("([s, run]) => { onCC({session: s}); onLab(run); modelNode('claude-haiku-4-5'); }", [session, run])
+    expect(box(page, "haiku-4-5").locator("text.name")).to_have_text("haiku-4-5")  # one pill, dated or not
+    expect(box(page, "dated").locator("text.meta")).to_have_text("haiku-4-5")
+    expect(box(page, "Coder").locator("text.meta")).to_have_text("haiku-4-5")
+
+
+@pytest.mark.parametrize("width", [900, 600])
+def test_a_narrow_window_keeps_the_cost_and_session_meters(page, width):
+    page.set_viewport_size({"width": width, "height": 900})
+    _shot(page, f"meters-{width}")
+    visible = [m.get_attribute("data-help") for m in page.locator("header .meter").all() if m.is_visible()]
+    assert {"head.cost", "head.sess"} <= set(visible), f"meters visible at {width}px: {visible}"
+    for selector in ('header [data-help="head.cost"]', 'header [data-help="head.sess"]', "#help-btn"):
+        expect(page.locator(selector)).to_be_in_viewport(ratio=1)
