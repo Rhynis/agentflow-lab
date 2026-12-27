@@ -137,8 +137,6 @@ Không có: đây là công cụ chạy trên máy. Server chỉ nghe 127.0.0.1 
 
 ## Lộ trình
 
-- Tracing bằng Arize Phoenix (`PHOENIX=1`): có sẵn hook trong `run.py` nhưng chưa được test; cần
-  `pip install arize-phoenix arize-phoenix-otel openinference-instrumentation-langchain`.
 - Nhắm macOS và Linux; CI chạy cả hai. Chưa thử Windows.
 
 ## Dự án liên quan

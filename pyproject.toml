@@ -39,7 +39,7 @@ files = ["."]
 exclude = ["^tests/", "^\\.venv/", "^\\.worktrees/"]
 
 [[tool.mypy.overrides]]
-module = ["langchain_ollama.*", "langchain_anthropic.*", "phoenix.*"]
+module = ["langchain_ollama.*", "langchain_anthropic.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

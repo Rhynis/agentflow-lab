@@ -140,8 +140,6 @@ cross-site `Origin` headers ([ADR 4](docs/adr/0004-local-server-hardening.md)).
 
 ## Roadmap
 
-- Arize Phoenix tracing (`PHOENIX=1`): the hook exists in `run.py` but is not tested; it needs
-  `pip install arize-phoenix arize-phoenix-otel openinference-instrumentation-langchain`.
 - macOS and Linux are the targets; the CI matrix runs both. Windows is not tried.
 
 ## Related projects
