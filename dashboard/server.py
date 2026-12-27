@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import threading
 import traceback
 from collections.abc import AsyncIterator
@@ -24,18 +25,18 @@ from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from agentflow import flow as flowcfg
-from agentflow import pricing, trace
+from agentflow import history, pricing, trace
 
 from .bus import EventBus
 from .presets import PRESETS, ROLE_KEYS
-from .schemas import DispatchEvent, FlowRequest, HookEvent, RunRequest
+from .schemas import MAX_ID, MAX_UNIX_TIME, DispatchEvent, FlowRequest, HookEvent, RunRequest
 from .security import guard
-from .sessions import SessionWatcher, to_markdown
+from .sessions import SessionWatcher, retention, to_markdown
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = Path(__file__).resolve().parent / "static"
@@ -56,8 +57,17 @@ trace.add_listener(lambda e: bus.publish({"source": "lab", **e}))
 async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     bus.bind(asyncio.get_running_loop())
     if os.getenv("AGENTFLOW_NO_WATCH") != "1":
+        _open_archive()
         watcher.start()
     yield
+
+
+def _open_archive() -> None:
+    """Attach the history archive; if it cannot be opened (or a newer version wrote it), the board still runs."""
+    try:
+        watcher.attach(history.Archive(history.db_path()))
+    except (sqlite3.Error, OSError):
+        logger.exception("history archive unavailable: sessions are not archived")
 
 
 app = FastAPI(title="agentflow dashboard", lifespan=_lifespan, docs_url=None, redoc_url=None)
@@ -205,8 +215,8 @@ def sessions() -> list[dict[str, Any]]:
 
 @app.get("/api/sessions/{sid}")
 def session_detail(sid: str) -> dict[str, Any]:
-    """Return one session and its recent activity."""
-    info, acts = watcher.session(sid)
+    """Return one session and its recent activity; for an archived one, what its transcript still has."""
+    info, acts = watcher.detail(sid)
     if not info:
         raise HTTPException(404, "No such session")
     return {"session": info, "activity": acts}
@@ -215,7 +225,7 @@ def session_detail(sid: str) -> dict[str, Any]:
 @app.get("/api/sessions/{sid}/export.md")
 def session_export(sid: str) -> PlainTextResponse:
     """Download one session's recent activity as Markdown."""
-    info, acts = watcher.session(sid)
+    info, acts = watcher.detail(sid)
     if not info:
         raise HTTPException(404, "No such session")
     name = re.sub(r"[^\w.-]+", "-", sid)[:60]
@@ -224,6 +234,32 @@ def session_export(sid: str) -> PlainTextResponse:
         media_type="text/markdown",
         headers={"Content-Disposition": f'attachment; filename="session-{name}.md"'},
     )
+
+
+# ------------------------------------------------------------------ history (docs/SESSIONS.md)
+@app.get("/api/history")
+def archived_sessions(
+    since: float = Query(0, ge=0, le=MAX_UNIX_TIME), until: float | None = Query(None, ge=0, le=MAX_UNIX_TIME)
+) -> list[dict[str, Any]]:
+    """List the archived sessions that were active between two Unix times and are not live."""
+    return watcher.archived(since, until)
+
+
+@app.get("/api/history/daily")
+def history_daily(
+    since: float = Query(0, ge=0, le=MAX_UNIX_TIME),
+    until: float | None = Query(None, ge=0, le=MAX_UNIX_TIME),
+    project: str | None = Query(None, max_length=MAX_ID),
+    model: str | None = Query(None, max_length=MAX_ID),
+) -> dict[str, Any]:
+    """Sessions, tokens and cost per day, from the archive."""
+    return history.per_day(watcher.archive_path, since, until, project, model)
+
+
+@app.get("/api/retention")
+def claude_retention() -> dict[str, Any]:
+    """How long Claude Code keeps transcripts, from the user's settings (read only)."""
+    return retention.status()
 
 
 @app.post("/api/hook")

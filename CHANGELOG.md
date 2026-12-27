@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Session history (#46): `~/.agentflow/history.sqlite3` keeps every Claude Code and Codex session's
+  numbers (never prompt, reply or tool text) beyond the live lookback and after its transcript is
+  deleted. Board windows 1 h to all, or a date range; archived marker; per-day chart by project and
+  model; note when `cleanupPeriodDays` is unset or 30 or less; `agent_sessions.py --since/--until`.
+  ADR 8, docs/SESSIONS.md. The board's default window is now 6 h (saved 2 h and 12 h become 6 h and
+  24 h).
 - Cost estimate (#44): every watched Claude Code session and its subagents priced at API list price
   (`agentflow/pricing.json`, checked 2026-12-24), in the dashboard, `scripts/agent_cost.py` and the
   session card (`cost_usd`, `cost_checked`, `cost_unpriced_tokens`, on `Stop`). Not a bill.

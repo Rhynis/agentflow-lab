@@ -4,8 +4,9 @@
 // =============================================================== stream
 let replaying=false, replayLeft=0;
 function handle(e){
-  if (e.kind==="hello"){ replayLeft=e.replay; animate=replayLeft===0; replaying=replayLeft>0; if(e.flow){ FLOW.flow=e.flow; drawFlow(); } if(e.pricing){ priceInfo=e.pricing; priceNote(); } setLamp("go"); return; }
+  if (e.kind==="hello"){ replayLeft=e.replay; animate=replayLeft===0; replaying=replayLeft>0; if(e.flow){ FLOW.flow=e.flow; drawFlow(); } if(e.pricing){ priceInfo=e.pricing; priceNote(); } setLamp("go"); loadHistory(); return; }
   if (e.kind==="flow"){ FLOW.flow=e.flow; drawFlow(); return; }
+  if (e.kind==="history"){ loadHistory(); renderDaily(); return; } // the backfill of old transcripts finished
   if (e.source==="lab") onLab(e); else if (e.source==="claude-code") onCC(e);
   if (replayLeft>0 && --replayLeft===0){ replaying=false; animate=true; setTimeout(fit,60); }
 }
@@ -30,5 +31,5 @@ setInterval(()=>{ $("#clock").textContent=new Date().toTimeString().slice(0,8); 
 (async () => {
   drawRegions(); makeLab();
   const f=await (await fetch("/api/flow")).json(); FLOW={flow:f.flow,choices:f.choices,def:f.default}; drawFlow();
-  applyLang(); applyView(); connect(); setTimeout(fit,300);
+  applyLang(); applyView(); connect(); loadRetention(); setTimeout(fit,300);
 })();

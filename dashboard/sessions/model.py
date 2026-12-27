@@ -5,7 +5,7 @@ import time
 from collections import deque
 from typing import Any
 
-from agentflow import inbox, pricing, session_card, transcripts
+from agentflow import history, inbox, pricing, session_card, transcripts
 from agentflow.transcripts import project_of
 
 Activity = dict[str, Any]
@@ -52,6 +52,13 @@ def tool_arg(inp: Any) -> str:
     return short(inp, SUMMARY_CHARS)
 
 
+def stamp(s: "Session", act: Activity) -> Activity:
+    """Add the running token total to an activity and keep it in the session's recent list."""
+    act["tok"] = s.tok["in"] + s.tok["out"]  # for the per-session token chart
+    s.recent.append(act)
+    return act
+
+
 class Session:
     """Everything the board knows about one Claude Code or Codex session."""
 
@@ -79,7 +86,9 @@ class Session:
         self.ctx_tokens = 0  # context of the latest assistant message: input + cache creation + cache read
         self._msg_usage: dict[str, tuple[int, int, int]] = {}
         self.tally = pricing.Tally()  # tokens and cost per model; this conversation only, not its subagents
-        self._requests: dict[str, pricing.Request] = {}
+        self.days: dict[str, pricing.Tally] = {}  # the same tally, split by local day
+        self._requests: dict[str, tuple[pricing.Request, str]] = {}  # message id -> (request, its local day)
+        self.new_claims: list[str] = []  # message ids counted here and not yet in the history archive
         self._inbox: tuple[float, dict[str, Any] | None] = (float("-inf"), None)
         self._card: tuple[float, dict[str, Any] | None] = (float("-inf"), None)
 
@@ -129,13 +138,19 @@ class Session:
         self.tok["out"] += new[1] - old[1]
         self.tok["cache_read"] += new[2] - old[2]
 
-    def add_request(self, key: str, request: pricing.Request) -> None:
+    def add_request(self, key: str, request: pricing.Request, ts: float) -> None:
         """Price one request. The same message id repeats: replace what it added, never add twice."""
         old = self._requests.get(key)
         if old:
-            self.tally.add(old, -1)
-        self._requests[key] = request
+            day = old[1]  # a request belongs to the day it was first seen
+            self.tally.add(old[0], -1)
+            self.days[day].add(old[0], -1)
+        else:
+            day = history.local_day(ts)
+            self.new_claims.append(key)
+        self._requests[key] = (request, day)
         self.tally.add(request)
+        self.days.setdefault(day, pricing.Tally()).add(request)
 
     def inbox(self) -> dict[str, Any] | None:
         """Return this session's inbox address and counts (agentflow/inbox.py), cached for INBOX_TTL_S."""

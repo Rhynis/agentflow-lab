@@ -97,7 +97,9 @@ function place(n){ n.g.setAttribute("transform",`translate(${n.x},${n.y})`); for
 function setStatus(n,s){ n.status=s; renderBox(n); }
 
 // automatic placement for dynamic nodes
+let batching=false; // true while many nodes are added: the caller lays them out once
 function layoutAll(){
+  if (batching) return;
   // model pills: top row
   const models=[...nodes.values()].filter(n=>n.kind==="model"&&!n.pinned);
   models.forEach((n,i)=>{ n.x = 120 + i*Math.min(230,(W-240)/Math.max(1,models.length-1||1)); n.y=110; place(n); });

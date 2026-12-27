@@ -44,6 +44,47 @@ nhật (`STALE_AFTER_S` trong `agentflow/session_card.py`); nhiều khả năng 
 không còn trên bảng. Đổi lại: một phiên để yên quá 12 giờ (không có prompt nên không có hook) sẽ hiện
 `stale` cho tới prompt kế tiếp; dashboard tính cả dòng cuối của transcript là hoạt động.
 
+## Lịch sử: phiên cũ hơn khoảng nhìn trực tiếp
+
+Dashboard còn giữ một kho lưu trữ, `~/.agentflow/history.sqlite3` (`AGENTFLOW_HOME` đổi được chỗ), cho
+mọi phiên Claude Code và Codex, nên phiên vẫn còn sau khi khởi động lại và sau khi transcript bị xoá.
+Kho chỉ chứa số liệu, tên và id, **không bao giờ chứa nội dung prompt, câu trả lời hay tool**
+([ADR 8](adr/0008-session-history.md) liệt kê mọi trường).
+
+- **Dashboard ghi vào kho.** Watcher ghi mỗi phiên khi đọc tới; sau khi khởi động, một luồng nền đọc
+  mọi transcript còn lại trên đĩa, nên bảng không phải chờ. Dashboard không chạy thì không ghi gì;
+  lần khởi động sau sẽ đọc những gì còn trên đĩa.
+- **Bảng.** Cửa sổ 1 giờ, 6 giờ, 24 giờ, 7 ngày, 30 ngày, tất cả, hoặc khoảng ngày từ/đến. Phiên không
+  được theo dõi trực tiếp được đánh dấu **đã lưu trữ**. Khung theo dõi của nó hiện phần tóm tắt; toàn
+  bộ hoạt động và tiêu đề chỉ có khi transcript còn (nếu không: "Claude Code đã xoá transcript").
+- **Tab Lịch sử.** Số phiên, token hoặc chi phí theo từng ngày (giờ địa phương), lọc theo dự án và
+  model. Với cửa sổ ngắn hơn 7 ngày, biểu đồ hiện 30 ngày gần nhất.
+- **Dòng lệnh.**
+
+  ```bash
+  python3 scripts/agent_sessions.py --since 2026-12-01                        # đọc từ kho
+  python3 scripts/agent_sessions.py --since 2026-12-01 --until 2026-12-07 --project Gasbot --json
+  ```
+
+  ```
+  id8  surface  project/role  model  effort  token in/out/read  chi phí  lượt  hoạt động cuối
+  ```
+
+  Subagent của một phiên được cộng vào dòng của phiên đó. `--open` đọc thẻ phiên nên không dùng chung được.
+
+### Giữ transcript lâu hơn: `cleanupPeriodDays`
+
+Claude Code xoá transcript cũ hơn `cleanupPeriodDays` mỗi khi khởi động; mặc định 30 ngày
+([data usage](https://code.claude.com/docs/en/data-usage.md)). Dashboard chỉ đọc đúng giá trị đó từ
+`~/.claude/settings.json` (không bao giờ ghi; `CLAUDE_SETTINGS_FILE` đổi được đường dẫn) và hiện một
+dòng nhắc, có thể ẩn, khi giá trị chưa đặt hoặc từ 30 trở xuống. Muốn giữ lâu hơn, thêm vào file đó:
+
+```json
+{ "cleanupPeriodDays": 3650 }
+```
+
+Chỉ đọc file cài đặt của người dùng: giá trị đặt trong cài đặt dự án hoặc managed không được thấy.
+
 ## Mỗi trường lấy từ đâu
 
 Các trường của hook input theo [hooks reference](https://code.claude.com/docs/en/hooks.md) (mục

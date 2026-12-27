@@ -44,6 +44,47 @@ role / inbox address, context of window, Claude Code version, state and last act
 board too. The cost: a session left idle for more than 12 hours (no prompt, so no hook) reads `stale`
 until its next prompt; the dashboard counts the transcript's last row as activity as well.
 
+## History: sessions beyond the live lookback
+
+The dashboard also keeps an archive, `~/.agentflow/history.sqlite3` (`AGENTFLOW_HOME` moves it), of
+every Claude Code and Codex session, so a session stays visible after a restart and after its
+transcript is deleted. It holds numbers, names and ids, **never prompt, reply or tool text**
+([ADR 8](adr/0008-session-history.md) lists every field).
+
+- **Filled by the dashboard.** The watcher writes each session as it reads it; after startup a
+  background thread reads every other transcript on disk, so the board does not wait. Nothing is
+  written while the dashboard is not running; the next start reads what is still on disk.
+- **Board.** Windows of 1 h, 6 h, 24 h, 7 d, 30 d and all, or a from/to date range. A session that is
+  not followed live is marked **archived**. Its follow pane shows the summary, and the full activity
+  and title only while the transcript still exists ("transcript deleted by Claude Code" otherwise).
+- **History tab.** Sessions, tokens or cost per local day, by project and model. For windows shorter
+  than 7 days it shows the last 30 days.
+- **Command line.**
+
+  ```bash
+  python3 scripts/agent_sessions.py --since 2026-12-01                        # from the archive
+  python3 scripts/agent_sessions.py --since 2026-12-01 --until 2026-12-07 --project Gasbot --json
+  ```
+
+  ```
+  id8  surface  project/role  model  effort  tokens in/out/read  cost  turns  last-active
+  ```
+
+  A session's subagents are added into its line. `--open` reads the cards and cannot be combined.
+
+### Keeping the transcripts: `cleanupPeriodDays`
+
+Claude Code deletes transcripts older than `cleanupPeriodDays` when it starts; the default is 30 days
+([data usage](https://code.claude.com/docs/en/data-usage.md)). The dashboard reads that one value from
+`~/.claude/settings.json` (never writes it; `CLAUDE_SETTINGS_FILE` moves the path) and shows a
+dismissible note when it is unset or 30 or less. To keep transcripts longer, add to that file:
+
+```json
+{ "cleanupPeriodDays": 3650 }
+```
+
+Only the user settings file is read: a value set in project or managed settings is not seen.
+
 ## Where each field comes from
 
 Hook input fields are from the [hooks reference](https://code.claude.com/docs/en/hooks.md)

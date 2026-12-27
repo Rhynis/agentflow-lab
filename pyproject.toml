@@ -44,8 +44,11 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--strict-markers --strict-config -m 'not ui'"  # `pytest -m ui` runs the browser tests
-markers = ["ui: browser test of the dashboard (Playwright + Chromium); run with `pytest -m ui`"]
+addopts = "--strict-markers --strict-config -m 'not ui and not perf'"  # `pytest -m ui`: browser; `-m perf`: timings
+markers = [
+    "ui: browser test of the dashboard (Playwright + Chromium); run with `pytest -m ui`",
+    "perf: timings on a large fixture; run with `pytest -m perf -s -q`",
+]
 filterwarnings = [
     "error",
     # Third-party: fastapi 0.165 imports opentelemetry._logs, deprecated in opentelemetry-api 1.46.

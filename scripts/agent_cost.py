@@ -17,7 +17,7 @@ import argparse
 import json
 import sys
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -36,18 +36,10 @@ def load() -> transcripts.Ledger:
     return ledger
 
 
-def when(text: str, end: bool = False) -> float:
-    """Parse --since/--until (local time). A bare date as the end includes that whole day."""
-    moment = datetime.fromisoformat(text)
-    if end and len(text) == 10:
-        moment += timedelta(days=1)
-    return moment.timestamp()
-
-
 def select(ledger: transcripts.Ledger, args: argparse.Namespace) -> list[Record]:
     """Keep the requests that match --project, --session, --since and --until."""
-    since = when(args.since) if args.since else None
-    until = when(args.until, end=True) if args.until else None
+    since = transcripts.local_time(args.since) if args.since else None
+    until = transcripts.local_time(args.until, end=True) if args.until else None
     project = args.project.lower() if args.project else None
     return [
         r

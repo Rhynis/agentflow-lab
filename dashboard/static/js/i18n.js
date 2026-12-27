@@ -18,7 +18,11 @@ const I18N = {
     e_next:"tiếp",e_pass:"pass",e_fail:"fail",e_approve:"approve",e_revise:"sửa",e_start:"vào",
     k_start:"Bắt đầu tại",k_gate_pass:"Test pass thì",k_gate_fail:"Test fail thì",k_rev:"Reviewer yêu cầu sửa thì",
     st_working:"đang làm",st_idle:"chờ lượt mới",st_done:"xong",st_waiting:"chờ bạn cấp quyền",st_error:"lỗi",st_stale:"im lặng",
-    win:"Phiên trong {h} giờ",
+    win:"Phiên trong {h} giờ",win_days:"Phiên trong {d} ngày",win_all:"Tất cả phiên",win_range:"Khoảng ngày",from:"Từ",to:"Đến",
+    st_archived:"đã lưu trữ",fo_active:"Hoạt động",gone_claude:"Claude Code đã xoá transcript: chỉ còn phần tóm tắt.",gone_codex:"Transcript không còn trên đĩa: chỉ còn phần tóm tắt.",
+    tab_history:"Lịch sử",h_sessions:"Số phiên",h_tokens:"Token",h_cost:"Chi phí",h_all_projects:"Mọi dự án",h_all_models:"Mọi model",h_range:"Theo ngày: {p}",h_empty:"Kho lưu trữ không có gì trong khoảng này.",h_note:"Token gồm cả ghi và đọc cache. Chi phí là ước tính theo giá API, không phải hoá đơn. Codex chưa tính giá.",
+    ret_unset:"Claude Code xoá transcript (~/.claude/projects) cũ hơn {d} ngày mỗi khi khởi động (cleanupPeriodDays chưa đặt). Muốn giữ lâu hơn, đặt \"cleanupPeriodDays\" trong ~/.claude/settings.json, ví dụ 3650. Lịch sử chỉ giữ số liệu của phiên, không giữ nội dung.",
+    ret_short:"Claude Code xoá transcript (~/.claude/projects) cũ hơn {d} ngày mỗi khi khởi động (theo cleanupPeriodDays của bạn). Muốn giữ lâu hơn, tăng \"cleanupPeriodDays\" trong ~/.claude/settings.json, ví dụ 3650. Lịch sử chỉ giữ số liệu của phiên, không giữ nội dung.",ret_dismiss:"Ẩn",
     r_pass_to_review:"test pass, chuyển reviewer",r_pass_skip_review:"test pass, kết thúc không review",r_fail_retry:"test fail, về {to} (không gọi reviewer)",
     r_fail_max:"vẫn fail sau {n} lượt, dừng",r_approved:"reviewer approve",r_revise:"reviewer yêu cầu sửa, về {to}",r_revise_max:"vẫn bị yêu cầu sửa sau {n} lượt, dừng",
     f_run:"Bắt đầu run",f_end:"Run kết thúc: {o} sau {i} lượt coder",f_llm:"{m} trả lời trong {s}s, vào {a} ra {b}, kèm {h} tin cũ",
@@ -52,7 +56,11 @@ const I18N = {
     e_next:"next",e_pass:"pass",e_fail:"fail",e_approve:"approve",e_revise:"revise",e_start:"in",
     k_start:"Start at",k_gate_pass:"When tests pass",k_gate_fail:"When tests fail",k_rev:"When the reviewer asks for changes",
     st_working:"working",st_idle:"waiting for a new turn",st_done:"done",st_waiting:"needs your permission",st_error:"error",st_stale:"quiet",
-    win:"Sessions from the last {h} h",
+    win:"Sessions from the last {h} h",win_days:"Sessions from the last {d} d",win_all:"All sessions",win_range:"Date range",from:"From",to:"To",
+    st_archived:"archived",fo_active:"Active",gone_claude:"transcript deleted by Claude Code",gone_codex:"transcript no longer on disk",
+    tab_history:"History",h_sessions:"Sessions",h_tokens:"Tokens",h_cost:"Cost",h_all_projects:"All projects",h_all_models:"All models",h_range:"Per day: {p}",h_empty:"The archive has nothing in this period.",h_note:"Tokens include cache writes and reads. Cost is an estimate at list price, not your bill. Codex is not priced.",
+    ret_unset:"Claude Code deletes transcripts (~/.claude/projects) older than {d} days when it starts (cleanupPeriodDays is not set). To keep them longer, set \"cleanupPeriodDays\" in ~/.claude/settings.json, for example 3650. The history keeps each session's numbers, not its messages.",
+    ret_short:"Claude Code deletes transcripts (~/.claude/projects) older than {d} days when it starts (your cleanupPeriodDays). To keep them longer, raise \"cleanupPeriodDays\" in ~/.claude/settings.json, for example 3650. The history keeps each session's numbers, not its messages.",ret_dismiss:"Dismiss",
     r_pass_to_review:"tests passed, on to the reviewer",r_pass_skip_review:"tests passed, finishing without review",r_fail_retry:"tests failed, back to {to} (reviewer not called)",
     r_fail_max:"still failing after {n} attempts, stopping",r_approved:"reviewer approved",r_revise:"reviewer asked for changes, back to {to}",r_revise_max:"still asked to revise after {n} attempts, stopping",
     f_run:"Run started",f_end:"Run finished: {o} after {i} coder attempts",f_llm:"{m} answered in {s}s, in {a} out {b}, with {h} earlier messages",
@@ -80,6 +88,7 @@ function applyLang(){
   document.querySelectorAll("[data-tp]").forEach(el => el.placeholder = t(el.dataset.tp));
   document.querySelectorAll(".lang button").forEach(b => b.classList.toggle("on", b.dataset.lang===lang));
   fillWindowSelect(); drawRegions(); renderFlowList(); loadPresets(); loadRuns();
+  refreshSessionVisibility(); renderRetention(); paintDaily();
   for (const n of nodes.values()) renderBox(n);
   for (const e of edges.values()) drawEdge(e);
   if (followId) renderFollow(true);

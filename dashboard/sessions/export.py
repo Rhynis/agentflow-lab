@@ -17,7 +17,7 @@ def _header(info: dict[str, Any]) -> list[str]:
         "",
         f"- Agent: {info['agent']}  ",
         f"- Session: `{info['id']}`  ",
-        f"- Directory: `{info['cwd']}`  ",
+        f"- Directory: `{info['cwd'] or '-'}`  ",
         f"- Branch: {info['branch'] or '-'}  ",
         f"- Model: {info['model'] or '-'}{effort}  ",
         f"- Tokens: in {u['in']:,}, out {u['out']:,}, cache read {u['cache_read']:,}, {u['turns']} turns  ",
