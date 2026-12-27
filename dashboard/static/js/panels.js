@@ -11,7 +11,8 @@ function makeLab(){
   ensureNode("owner",{kind:"owner",region:"cc",pill:true,nameKey:"owner",home:[REG.cc.x+REG.cc.w-90,REG.cc.y+34]});
   ensureEdge("lab:coder","lab:sandbox",{kind:"aux"}); ensureEdge("lab:sandbox","lab:gate",{kind:"aux"});
 }
-function modelNode(spec){ return ensureNode("model:"+shortModel(spec),{kind:"model",region:"all",pill:true,name:shortModel(spec)}); }
+// dated and undated ids of one model share a pill, as they share a price
+function modelNode(spec){ return ensureNode("model:"+boardModel(spec),{kind:"model",region:"all",pill:true,name:boardModel(spec)}); }
 let lastLab=null; const labEvents=[];
 // lab tokens and cost by the Claude Code session that made the call ("" when unknown)
 const labTotals=new Map(), labCost=new Map();
@@ -30,7 +31,7 @@ function onLab(e){
       for (const r of ["planner","coder","gate","reviewer"]){ const x=nodes.get("lab:"+r); Object.assign(x,{tin:0,tout:0,cache:0,count:0,meta:""}); x.data.events=[]; setStatus(x,"idle"); }
       for (const k of ["sandbox","end"]){ const x=nodes.get("lab:"+k); x.count=0; x.status="idle"; renderBox(x); }
       for (const ed of edges.values()) if (ed.a.startsWith("lab:")) { ed.count=0; drawEdge(ed); }
-      if (e.roles) for (const [role,c] of Object.entries(e.roles)){ const x=nodes.get("lab:"+role); x.meta=shortModel(c.model)+(c.effort?"  "+c.effort:""); renderBox(x); ensureEdge(x.id,modelNode(c.model).id,{kind:"aux"}); }
+      if (e.roles) for (const [role,c] of Object.entries(e.roles)){ const x=nodes.get("lab:"+role); x.meta=boardModel(c.model)+(c.effort?"  "+c.effort:""); renderBox(x); ensureEdge(x.id,modelNode(c.model).id,{kind:"aux"}); }
       feed(e,"Lab",t("f_run")+": "+short(e.task,90)); $("#run").disabled=true; break;
     case "node_start":
       if(!n) break; if (lastLab && lastLab!==id) pulse(lastLab,id,COL.chalk,850,flowTagBetween(lastLab,id));
@@ -90,7 +91,7 @@ function sessionNode(s){
   if (fresh) n.order=order++;
   n.data=s; sessData.set(id,s);
   n.name = (s.parent? "↳ " : "") + (s.worktree ? `${s.project} / ${s.worktree}` : (s.project||"?"));
-  n.meta = [s.archived?t("st_archived"):"", shortModel(s.model)+(s.effort?" "+s.effort:""), srcLabel(s)].filter(Boolean).join("  ");
+  n.meta = [s.archived?t("st_archived"):"", boardModel(s.model)+(s.effort?" "+s.effort:""), srcLabel(s)].filter(Boolean).join("  ");
   n.tin=s.usage?.in||0; n.tout=s.usage?.out||0; n.cache=s.usage?.cache_read||0;
   n.status=s.archived?"archived":sessStatus(s); n.hidden = !inWindow(s,n.status);
   n.g.style.display = n.hidden ? "none" : "";

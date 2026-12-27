@@ -34,6 +34,11 @@ All notable changes to this project are documented here. The format follows
   go to an outbox. The dashboard shows each session's inbox address and counts. ADR 6, docs/INBOX.md.
 - Browser test of the dashboard (`pytest -m ui`, Playwright + Chromium) in CI.
 
+### Fixed
+- Board labels (#54): many model pills wrap into rows instead of overlapping; model names on the board
+  drop a trailing date (dated and undated ids of one model share a pill); at 900 px and below, Est. cost
+  and Sessions stay in the header, which wraps.
+
 ### Changed
 - CI actions: `actions/checkout` v7, `actions/setup-python` v7 (#22).
 - CI (#42): `retry-capacity.yml` re-runs CI jobs that GitHub cancelled without ever giving them a
