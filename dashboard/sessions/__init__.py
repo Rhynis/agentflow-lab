@@ -2,8 +2,9 @@
 
 from agentflow.transcripts import project_of
 
+from . import retention
 from .export import to_markdown
 from .model import Session
 from .watcher import SessionWatcher
 
-__all__ = ["Session", "SessionWatcher", "project_of", "to_markdown"]
+__all__ = ["Session", "SessionWatcher", "project_of", "retention", "to_markdown"]

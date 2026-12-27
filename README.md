@@ -32,6 +32,10 @@ script that hands work from a planner session to a headless implementer.
 - **Cost estimate.** Each Claude Code session and its subagents priced at API list price from their token
   counts, on the board, in `python3 scripts/agent_cost.py` and on the card. An estimate, not your bill.
   See [docs/COSTS.md](docs/COSTS.md).
+- **Session history.** Claude Code deletes transcripts after 30 days by default. The dashboard keeps each
+  session's numbers (never its messages) in `~/.agentflow/history.sqlite3`: windows up to all time or a
+  date range, a per-day chart, and `python3 scripts/agent_sessions.py --since 2026-12-01`.
+  See [docs/SESSIONS.md](docs/SESSIONS.md#history-sessions-beyond-the-live-lookback).
 
 ![The board: the lab on the left, Claude Code and Codex sessions on the right](docs/screenshot.png)
 

@@ -17,7 +17,8 @@ os.environ["DEFAULT_MODEL"] = "fake:demo"
 os.environ["CLAUDE_PROJECTS_DIR"] = str(_tmp / "claude")
 os.environ["CODEX_SESSIONS_DIR"] = str(_tmp / "codex")
 os.environ["AGENTFLOW_SIM_DIR"] = str(_tmp / "sim")
-os.environ["AGENTFLOW_HOME"] = str(_tmp / "agentflow-home")  # agent inbox: never ~/.agentflow
+os.environ["AGENTFLOW_HOME"] = str(_tmp / "agentflow-home")  # agent inbox and history archive: never ~/.agentflow
+os.environ["CLAUDE_SETTINGS_FILE"] = str(_tmp / "claude-settings.json")  # retention note: never ~/.claude/settings.json
 for k in (
     "PLANNER_MODEL",
     "CODER_MODEL",

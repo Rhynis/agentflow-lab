@@ -18,7 +18,7 @@ import tempfile
 import time
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -113,6 +113,14 @@ def timestamp(value: Any) -> float | None:
         return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
     except ValueError:
         return None
+
+
+def local_time(text: str, end: bool = False) -> float:
+    """Parse a --since/--until value (local time). A bare date as the end includes that whole day."""
+    moment = datetime.fromisoformat(text)
+    if end and len(text) == 10:
+        moment += timedelta(days=1)
+    return moment.timestamp()
 
 
 def usage_of(row: Row) -> tuple[str, Any, Mapping[str, Any]] | None:

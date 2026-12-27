@@ -88,4 +88,5 @@ All three use the same functions (`agentflow/transcripts.py`, `agentflow/pricing
 - Advisor usage, code execution time, batch discounts, managed `modelPricing` rates, cloud-provider
   model ids and prices, and models missing from the table.
 - Codex sessions: tokens only.
-- Claude Code deletes old transcripts (`cleanupPeriodDays`, 30 days by default), so older days disappear.
+- Claude Code deletes old transcripts (`cleanupPeriodDays`, 30 days by default), so older days disappear
+  from `agent_cost.py`. The dashboard's history archive keeps them ([SESSIONS.md](SESSIONS.md)).

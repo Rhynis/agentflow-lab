@@ -85,4 +85,5 @@ Cả ba dùng chung một bộ hàm (`agentflow/transcripts.py`, `agentflow/pric
 - Advisor, thời gian code execution, giảm giá batch, giá riêng qua `modelPricing`, model id và giá của các
   cloud provider, và model không có trong bảng.
 - Phiên Codex: chỉ có token.
-- Claude Code xoá transcript cũ (`cleanupPeriodDays`, mặc định 30 ngày), nên các ngày cũ sẽ biến mất.
+- Claude Code xoá transcript cũ (`cleanupPeriodDays`, mặc định 30 ngày), nên các ngày cũ sẽ biến mất khỏi
+  `agent_cost.py`. Kho lịch sử của dashboard vẫn giữ chúng ([SESSIONS.vi.md](SESSIONS.vi.md)).

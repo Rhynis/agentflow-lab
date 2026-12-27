@@ -83,12 +83,12 @@ class ClaudeParser:
             else:
                 yield {"type": "result", "ts": ts, "error": False, "text": short(text_of(c.get("content")), 600)}
 
-    def _usage(self, s: Session, row: Row) -> None:
+    def _usage(self, s: Session, row: Row, ts: float) -> None:
         found = transcripts.usage_of(row)
         if found and transcripts.claim(self.claims, found[0], s.id):
             key, model, usage = found
             s.add_claude_usage(key, dict(usage))
-            s.add_request(key, pricing.request_from_usage(model, usage, s.parent is not None))
+            s.add_request(key, pricing.request_from_usage(model, usage, s.parent is not None), ts)
 
     def _assistant(self, s: Session, row: Row, ts: float) -> Iterator[Activity]:
         msg = row.get("message") or {}
@@ -99,7 +99,7 @@ class ClaudeParser:
             return
         if msg.get("model") and not str(msg["model"]).startswith("<"):
             s.model = msg["model"]
-        self._usage(s, row)
+        self._usage(s, row, ts)
         s.waiting = False
         for c in content if isinstance(content, list) else []:
             if not isinstance(c, dict):

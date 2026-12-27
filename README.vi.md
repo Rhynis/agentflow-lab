@@ -32,6 +32,10 @@ chạy headless.
 - **Ước tính chi phí.** Mỗi phiên Claude Code và subagent của nó được quy đổi theo giá niêm yết của API
   từ số token, hiện trên bảng, trong `python3 scripts/agent_cost.py` và trên thẻ phiên. Là ước tính, không
   phải hoá đơn. Xem [docs/COSTS.vi.md](docs/COSTS.vi.md).
+- **Lịch sử phiên.** Mặc định Claude Code xoá transcript sau 30 ngày. Dashboard giữ số liệu của mỗi phiên
+  (không bao giờ giữ nội dung) trong `~/.agentflow/history.sqlite3`: cửa sổ tới toàn bộ thời gian hoặc theo
+  khoảng ngày, biểu đồ theo ngày, và `python3 scripts/agent_sessions.py --since 2026-12-01`.
+  Xem [docs/SESSIONS.vi.md](docs/SESSIONS.vi.md).
 
 ![Bảng: lab bên trái, các phiên Claude Code và Codex bên phải](docs/screenshot.png)
 

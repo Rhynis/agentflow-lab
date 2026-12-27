@@ -60,9 +60,7 @@ function onLab(e){
 function flowTagBetween(a,b){ const e=[...edges.values()].find(x=>x.kind==="flow"&&x.a===a&&x.b===b); return e? e.flowKey : ""; }
 
 // =============================================================== Claude Code sessions
-let order=0; const sessData=new Map(); let windowH=(()=>{ try{ return +localStorage.getItem("agentflow.win")||2; }catch{ return 2; } })();
-function fillWindowSelect(){ $("#window").innerHTML=[1,2,6,12].map(h=>`<option value="${h}" ${h===windowH?"selected":""}>${esc(t("win",{h}))}</option>`).join(""); }
-$("#window").onchange = e => { windowH=+e.target.value; try{localStorage.setItem("agentflow.win",windowH);}catch{} refreshSessionVisibility(); };
+let order=0; const sessData=new Map(); // the time window is in history.js
 function srcLabel(s){
   const sf={vscode:"src_vscode",cli:"src_cli",sdk:"src_headless"}[s.surface]; if (sf) return t(sf);
   const e=s.entry||"";
@@ -86,9 +84,9 @@ function sessionNode(s){
   if (fresh) n.order=order++;
   n.data=s; sessData.set(id,s);
   n.name = (s.parent? "↳ " : "") + (s.worktree ? `${s.project} / ${s.worktree}` : (s.project||"?"));
-  n.meta = [shortModel(s.model)+(s.effort?" "+s.effort:""), srcLabel(s)].filter(Boolean).join("  ");
+  n.meta = [s.archived?t("st_archived"):"", shortModel(s.model)+(s.effort?" "+s.effort:""), srcLabel(s)].filter(Boolean).join("  ");
   n.tin=s.usage?.in||0; n.tout=s.usage?.out||0; n.cache=s.usage?.cache_read||0;
-  n.status=sessStatus(s); n.hidden = (Date.now()/1000-(s.last_ts||0)) > windowH*3600 && n.status!=="working";
+  n.status=s.archived?"archived":sessStatus(s); n.hidden = !inWindow(s,n.status);
   n.g.style.display = n.hidden ? "none" : "";
   renderBox(n);
   if (s.model) ensureEdge(id,modelNode(s.model).id,{kind:"aux"});
@@ -178,7 +176,8 @@ async function renderFollow(refetch){
   const kv=(k,v)=> v ? `<span>${esc(t(k))}</span><div>${esc(v)}</div>` : "";
   let head=`<div class="follow-head"><h3>${esc(nodeName(n))}</h3><div class="hint">${esc(t("st_"+n.status))}</div><div class="kv">`;
   if (n.kind==="session"){ const s=n.data; const from=s.dispatch_from&&nodes.get("cc:"+s.dispatch_from);
-    head+=kv("fo_task",s.title)+kv("agent",(s.agent==="codex"?"Codex":"Claude Code")+(srcLabel(s)?"  "+srcLabel(s):""))+kv("fo_project",s.cwd)+kv("fo_branch",s.branch)+kv("fo_model",[s.model,s.effort].filter(Boolean).join("  "))
+    head+=kv("fo_task",s.title)+kv("agent",(s.agent==="codex"?"Codex":"Claude Code")+(srcLabel(s)?"  "+srcLabel(s):""))+kv("fo_project",s.cwd||[s.project,s.worktree].filter(Boolean).join(" / "))+kv("fo_branch",s.branch)+kv("fo_model",[s.model,s.effort].filter(Boolean).join("  "))
+      +kv("fo_active",s.archived?[s.first_ts,s.last_ts].map(x=>new Date(x*1000).toLocaleString(lang==="vi"?"vi-VN":"en-US")).join(" – "):"")
       +kv("fo_mode",s.permission_mode)+kv("fo_role",[s.role,s.inbox?.address].filter(Boolean).join("  "))+kv("fo_ctx",ctxLabel(s,true))+kv("fo_version",s.version)+kv("fo_state",stateLabel(s))
       +kv("fo_from",from?from.name+"  ("+(s.dispatch_label||"")+")":"")+kv("fo_inbox",s.inbox?inboxLabel(s.inbox):"")+kv("fo_tokens",`${fmt(n.tin)} / ${fmt(n.tout)}  cache ${fmt(n.cache)}  ${s.usage?.turns||0} ${t("turns")}`+(s.errors?`  ${s.errors} ${t("errors")}`:""));
     head+=`</div><div class="actions"><button class="btn" id="a-center">${esc(t("center"))}</button><button class="btn" id="a-replay">${esc(t("replay_s"))}</button><a class="btn" id="a-export" download href="/api/sessions/${encodeURIComponent(s.id)}/export.md">${esc(t("export"))}</a></div></div><div class="stats" id="stats"></div>`; }
@@ -187,7 +186,10 @@ async function renderFollow(refetch){
   pane.innerHTML=head;
   if (n.kind==="session"){
     $("#a-center").onclick=()=>centerOn(n); $("#a-replay").onclick=()=>replaySession(n);
-    if (refetch){ const d=await (await fetch("/api/sessions/"+encodeURIComponent(n.data.id))).json(); if (followId!==n.id) return; followActs=d.activity||[]; followActs.slice(-150).forEach(a=>appendFollow(a,true)); }
+    if (refetch){ const d=await (await fetch("/api/sessions/"+encodeURIComponent(n.data.id))).json(); if (followId!==n.id) return; followActs=d.activity||[];
+      if (d.session?.archived){ n.data=d.session; sessData.set(n.id,d.session); return renderFollow(false); } } // its title and "transcript still there" come with the detail
+    followActs.slice(-150).forEach(a=>appendFollow(a,true));
+    if (n.data.archived&&!n.data.transcript){ $("#a-replay").hidden=true; $("#tl").innerHTML=`<div class="empty">${esc(t(n.data.agent==="codex"?"gone_codex":"gone_claude"))}</div>`; }
     updateStats();
   } else (n.data.events||[]).slice(-80).forEach(ev=>appendFollow(labToAct(ev)));
 }
@@ -255,6 +257,7 @@ function renderList(){
   const q=($("#q").value||"").toLowerCase();
   const rows=[...nodes.values()].filter(n=>n.kind==="session").filter(n=>{
     const s=n.data;
+    if (s.archived&&n.hidden) return false; // the archive is listed for the chosen period only
     if (listFilter==="claude"&&s.agent!=="claude") return false;
     if (listFilter==="codex"&&s.agent!=="codex") return false;
     if (listFilter==="active"&&n.status!=="working") return false;
@@ -262,12 +265,12 @@ function renderList(){
     if (q && ![s.project,s.worktree,s.branch,s.model,s.title,s.cwd,s.role,s.permission_mode,s.surface].join(" ").toLowerCase().includes(q)) return false;
     return true; }).sort((a,b)=>(b.data.last_ts||0)-(a.data.last_ts||0));
   el.innerHTML = rows.length ? rows.map(n=>{ const s=n.data; const ago=Math.round((Date.now()/1000-(s.last_ts||0))/60);
-    return `<div class="row2 ${n.id===followId?"sel":""}" data-id="${esc(n.id)}"><i class="l ${n.status}"></i><div><div class="nm">${esc(n.name)}<span class="tag">${s.agent==="codex"?"Codex":"Claude"}</span></div><div class="sub">${esc(short(s.title||s.last||"",70))}</div><div class="sub">${esc([shortModel(s.model),s.branch,srcLabel(s)].filter(Boolean).join("  "))}</div>${cardLine(s)?`<div class="sub">${esc(cardLine(s))}</div>`:""}${s.inbox?`<div class="sub">${esc(inboxLabel(s.inbox))}</div>`:""}</div><div class="rt">${fmtk(n.tin+n.tout)}<br>${esc(rowCost(s))}<br>${ago<1?"<1":ago} min</div></div>`; }).join("")
+    return `<div class="row2 ${n.id===followId?"sel":""}" data-id="${esc(n.id)}"><i class="l ${n.status}"></i><div><div class="nm">${esc(n.name)}<span class="tag">${s.agent==="codex"?"Codex":"Claude"}</span>${s.archived?`<span class="tag">${esc(t("st_archived"))}</span>`:""}</div><div class="sub">${esc(short(s.title||s.last||"",70))}</div><div class="sub">${esc([shortModel(s.model),s.branch,srcLabel(s)].filter(Boolean).join("  "))}</div>${cardLine(s)?`<div class="sub">${esc(cardLine(s))}</div>`:""}${s.inbox?`<div class="sub">${esc(inboxLabel(s.inbox))}</div>`:""}</div><div class="rt">${fmtk(n.tin+n.tout)}<br>${esc(rowCost(s))}<br>${ago<1?"<1":ago} min</div></div>`; }).join("")
     : `<div class="empty">${esc(t("no_sessions"))}</div>`;
-  el.querySelectorAll(".row2").forEach(r=>r.onclick=()=>{ const n=nodes.get(r.dataset.id); if(n){ if(n.hidden){ windowH=12; fillWindowSelect(); refreshSessionVisibility(); } centerOn(n); select(n); } });
+  el.querySelectorAll(".row2").forEach(r=>r.onclick=()=>{ const n=nodes.get(r.dataset.id); if(n){ if(n.hidden) setWindow(WINDOWS.find(w=>+w*3600>=Date.now()/1000-(n.data.last_ts||0))||"all"); centerOn(n); select(n); } });
 }
 $("#q").addEventListener("input", renderList);
-document.querySelectorAll(".chip").forEach(c=>c.onclick=()=>{ listFilter=c.dataset.f; document.querySelectorAll(".chip").forEach(x=>x.classList.toggle("on",x===c)); renderList(); });
+document.querySelectorAll(".chip[data-f]").forEach(c=>c.onclick=()=>{ listFilter=c.dataset.f; document.querySelectorAll(".chip[data-f]").forEach(x=>x.classList.toggle("on",x===c)); renderList(); });
 
 let notifyOn=(()=>{ try{ return localStorage.getItem("agentflow.notify")==="1"; }catch{ return false; } })();
 $("#notify").checked=notifyOn;

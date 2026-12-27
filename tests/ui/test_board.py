@@ -4,22 +4,26 @@ Run with `pytest -m ui` (excluded from the default run). Needs `python -m playwr
 """
 
 import json
+import os
 import socket
 import threading
 import time
 import urllib.request
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 import uvicorn
 from playwright.sync_api import Page, expect, sync_playwright
 
-from agentflow import inbox, session_card
+from agentflow import history, inbox, session_card
 from dashboard import server
 
 pytestmark = pytest.mark.ui
 
 PROMPT = "Plan issue #42: add rate limiting"
+OLD_PROMPT = "Old task: tune the cache"
+OLD = datetime.now(UTC) - timedelta(days=3)
 SETTLE_MS = 600
 
 
@@ -50,6 +54,12 @@ def base(tmp_path_factory):
     session_card.update("ui-s1", effort="xhigh", permission_mode="acceptEdits", surface="vscode", claude_code_version="2.1.350")
     inbox.send("acme-api/planner", "hello", sender="owner")
     server.watcher.ingest(server.watcher.parsers[0], "/p/ui-s1.jsonl", [json.dumps(row).encode()], quiet=False)
+    watched = server.watcher.claude.roots, server.watcher.codex.roots
+    folder = tmp_path_factory.mktemp("history")
+    server.watcher.claude.roots, server.watcher.codex.roots = [folder], []
+    server.watcher.attach(history.Archive(folder / "history.sqlite3"))
+    _old_transcript(folder / "-code-reports" / "ui-old.jsonl")
+    server.watcher.backfill()
     port = _free_port()
     srv = uvicorn.Server(uvicorn.Config(server.app, host="127.0.0.1", port=port, log_level="error"))
     thread = threading.Thread(target=srv.run, daemon=True)
@@ -61,6 +71,20 @@ def base(tmp_path_factory):
     yield f"http://127.0.0.1:{port}"
     srv.should_exit = True
     thread.join(timeout=10)
+    server.watcher.archive.close()
+    server.watcher.archive = None
+    server.watcher.claude.roots, server.watcher.codex.roots = watched
+
+
+def _old_transcript(path: Path) -> Path:
+    """A session that ended three days ago: older than the live lookback, so only the archive has it."""
+    base = {"sessionId": "ui-old", "cwd": "/Users/you/code/reports", "timestamp": OLD.isoformat().replace("+00:00", "Z")}
+    reply = {"id": "ui-old-m1", "model": "claude-opus-5-6", "content": [], "usage": {"input_tokens": 500_000}}  # $2
+    rows = [{**base, "type": "user", "message": {"content": OLD_PROMPT}}, {**base, "type": "assistant", "message": reply}]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    os.utime(path, (OLD.timestamp(), OLD.timestamp()))
+    return path
 
 
 @pytest.fixture
@@ -181,3 +205,84 @@ def test_a_lab_call_that_is_also_a_watched_session_is_counted_once(page, base):
     lab_call("ui-lab-cli", 4.0)  # the watched session above already holds this cost
     lab_call(None, 0.5)  # an API call no transcript knows about
     expect(page.locator("#m-cost")).to_have_text(f"${before + 0.5:.3f}")
+
+
+# ------------------------------------------------------------------ history (#46)
+def test_the_seven_day_window_lists_an_archived_session(page, base):
+    page.click('.tabs button[data-pane="sessions"]')
+    row = page.locator('.row2[data-id="cc:ui-old"]')
+    expect(page.locator("#window")).to_have_value("6")
+    expect(page.locator('.row2[data-id="cc:ui-s1"]')).to_have_count(1)
+    expect(row).to_have_count(0)
+    page.select_option("#window", "168")
+    expect(row).to_contain_text("archived")
+    expect(row).to_contain_text("$2.000")
+    expect(page.locator('g.box[aria-label="reports archived"]')).to_be_visible()
+    page.select_option("#window", "24")
+    expect(row).to_have_count(0)
+    expect(page.locator('g.box[aria-label="reports archived"]')).to_be_hidden()
+
+    page.select_option("#window", "range")
+    day = OLD.astimezone().date().isoformat()
+    page.fill("#from", day)
+    page.fill("#to", day)
+    expect(row).to_contain_text("archived")
+    expect(page.locator('.row2[data-id="cc:ui-s1"]')).to_contain_text("acme-api")  # live rows stay listed
+
+    row.click()
+    follow = page.locator("#pane-follow")
+    expect(follow).to_contain_text("archived")
+    expect(follow).to_contain_text(OLD_PROMPT)  # read again from the transcript
+    expect(follow).not_to_contain_text("transcript deleted")
+
+
+def test_a_deleted_transcript_leaves_the_summary(page, base):
+    next(server.watcher.claude.roots[0].glob("*/ui-old.jsonl")).unlink()
+    page.select_option("#window", "168")
+    page.click('.tabs button[data-pane="sessions"]')
+    page.locator('.row2[data-id="cc:ui-old"]').click()
+    follow = page.locator("#pane-follow")
+    expect(follow).to_contain_text("transcript deleted by Claude Code")
+    expect(follow).to_contain_text("500,000")
+    expect(follow).not_to_contain_text(OLD_PROMPT)
+
+
+def test_the_per_day_chart_filters_by_project(page, base):
+    page.select_option("#window", "all")
+    page.click('.tabs button[data-pane="history"]')
+    page.select_option("#h-project", "reports")
+    days = page.locator("#daily .day")
+    expect(days).to_have_count(1)
+    expect(days).to_contain_text(OLD.astimezone().date().isoformat())
+    expect(days.locator("b")).to_have_text("1")
+    page.click('.chip[data-m="tokens"]')
+    expect(days.locator("b")).to_have_text("500k")
+    page.click('.chip[data-m="cost"]')
+    expect(days.locator("b")).to_have_text("$2.000")
+    page.click('.lang button[data-lang="vi"]')
+    expect(page.locator("#h-range")).to_contain_text("Tất cả phiên")
+
+
+def test_a_window_saved_before_is_replaced_by_one_that_covers_it(page, base):
+    for saved, chosen in (("2", "6"), ("12", "24"), ("junk", "6")):
+        page.evaluate(f"localStorage.setItem('agentflow.win', '{saved}')")
+        page.reload()
+        expect(page.locator("#window")).to_have_value(chosen)
+
+
+def test_retention_note_follows_the_settings_file(page, base):
+    note, settings = page.locator("#retention"), Path(os.environ["CLAUDE_SETTINGS_FILE"])
+    expect(note).to_contain_text("cleanupPeriodDays is not set")
+    settings.write_text('{"cleanupPeriodDays": 3650}')
+    try:
+        with page.expect_response("**/api/retention"):
+            page.reload()
+        expect(note).to_be_hidden()
+    finally:
+        settings.unlink()
+    page.reload()
+    note.locator("button").click()
+    expect(note).to_be_hidden()
+    with page.expect_response("**/api/retention"):
+        page.reload()
+    expect(note).to_be_hidden()  # stays dismissed

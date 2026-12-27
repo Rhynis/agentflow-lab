@@ -8,6 +8,7 @@ MAX_TASK = 4000
 MAX_PATH = 4096
 MAX_ID = 200
 MAX_MESSAGE = 2000
+MAX_UNIX_TIME = 1e11  # year 5138: beyond it (and "inf") a time cannot be turned into a date
 
 
 class RunRequest(BaseModel):

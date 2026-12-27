@@ -2,6 +2,8 @@
 
 No hooks needed: sessions from VS Code, the terminal, Claude Squad, `claude -p` and `codex exec`
 all write transcripts. The watcher reads the new part of each recent file once a second.
+With a history archive (agentflow/history.py) it also writes each change there, and a second thread
+reads the older transcripts into it once.
 """
 
 import logging
@@ -13,11 +15,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from agentflow import pricing, transcripts
+from agentflow import history, pricing, transcripts
 
+from . import archive
 from .claude import ClaudeParser, Hit, Row, Store
 from .codex import CodexParser
-from .model import Activity, Session
+from .model import Activity, Session, stamp
 
 logger = logging.getLogger("agentflow.sessions")
 Publish = Callable[[dict[str, Any]], None]
@@ -59,10 +62,10 @@ class SessionWatcher:
         self.publish = publish
         self.lookback_h = float(os.getenv("CC_LOOKBACK_HOURS", "12"))
         home = Path.home()
-        self.parsers: list[Parser] = [
-            ClaudeParser(transcripts.claude_roots()),
-            CodexParser(transcripts.roots("CODEX_SESSIONS_DIR", home / ".codex/sessions", "codex"), self.lookback_h),
-        ]
+        self.claude = ClaudeParser(transcripts.claude_roots())
+        self.codex = CodexParser(transcripts.roots("CODEX_SESSIONS_DIR", home / ".codex/sessions", "codex"), self.lookback_h)
+        self.parsers: list[Parser] = [self.claude, self.codex]
+        self.archive: history.Archive | None = None
         self.sessions: dict[str, Session] = {}
         self.tails: dict[str, Tail] = {}
         self.lock = threading.Lock()
@@ -109,6 +112,47 @@ class SessionWatcher:
         }
         return {**s.public(), "cost": cost}
 
+    # ------------------------------------------------------------ history
+    def attach(self, store: history.Archive) -> None:
+        """Write sessions to this archive from now on, and do not recount the messages it already holds."""
+        self.archive = store
+        self.claude.claims.update(store.claims())
+
+    @property
+    def archive_path(self) -> Path:
+        """Where history is read from."""
+        return self.archive.path if self.archive else history.db_path()
+
+    def archived(self, since: float, until: float | None = None) -> list[dict[str, Any]]:
+        """Return the archived sessions of a period that are not live."""
+        found = history.entries(self.archive_path, since, until)
+        with self.lock:
+            live = set(self.sessions)
+        return [archive.public(e) for e in found if e["id"] not in live]
+
+    def detail(self, sid: str) -> tuple[dict[str, Any] | None, list[Activity]]:
+        """Like session(); for a session that is not live, return its archived summary.
+
+        Its activity is read again from the transcript, so there is none once the transcript is gone.
+        """
+        info, acts = self.session(sid)
+        if info:
+            return info, acts
+        entry = history.entry(self.archive_path, sid)
+        if not entry:
+            return None, []
+        title, acts = archive.replay(entry)
+        return {**archive.public(entry), "title": title}, acts
+
+    def backfill(self) -> None:
+        """Read every transcript that is not followed live into the archive, then tell the browsers."""
+        if not self.archive:
+            return
+        started = time.monotonic()
+        files = archive.backfill(self, self.archive)
+        logger.info("history backfill: %d transcripts in %.1f s", files, time.monotonic() - started)
+        self.publish({"source": "server", "kind": "history", "files": files})
+
     def mark_waiting(self, sid: str, msg: str) -> None:
         """Flag a session as waiting for the user's permission (from the optional hook)."""
         with self.lock:
@@ -116,7 +160,7 @@ class SessionWatcher:
             if not s:
                 return
             s.waiting = True
-            act = self._stamp(s, {"type": "waiting", "ts": time.time(), "text": msg})
+            act = stamp(s, {"type": "waiting", "ts": time.time(), "text": msg})
         self._emit(s, act)
 
     def link_dispatch(self, parent_cwd: str, child_sid: str, label: str) -> str | None:
@@ -147,6 +191,8 @@ class SessionWatcher:
                 self.tick(initial=first)
             except Exception:  # noqa: BLE001 - one unreadable file must never stop the watcher
                 logger.exception("session watcher tick failed")
+            if first and self.archive:  # after the first tick: the board is filled before old files are read
+                threading.Thread(target=self.backfill, daemon=True, name="history-backfill").start()
             first = False
             time.sleep(POLL_S)
 
@@ -191,24 +237,21 @@ class SessionWatcher:
                 if row is None:
                     continue
                 for s, act in parser.rows(self, path, row):
-                    hits.append((s, self._stamp(s, act)))
+                    hits.append((s, stamp(s, act)))
                 if parser.last is not None:
                     touched.setdefault(parser.last.id, parser.last)
                     parser.last = None
             # a subagent's requests change its parent's totals
             parents = {s.parent: self.sessions[s.parent] for s in touched.values() if s.parent in self.sessions}
+            records = [archive.record(s, path) for s in touched.values()] if self.archive else []
+        if self.archive:
+            archive.save(self.archive, records)
         if not quiet:
             for s, act in hits:
                 self._emit(s, act)
             touched = {k: v for k, v in touched.items() if k not in {s.id for s, _ in hits}}
         for s in {**touched, **parents}.values():
             self._emit(s, None)
-
-    @staticmethod
-    def _stamp(s: Session, act: Activity) -> Activity:
-        act["tok"] = s.tok["in"] + s.tok["out"]  # running total, for the per-session token chart
-        s.recent.append(act)
-        return act
 
     def _emit(self, s: Session, act: Activity | None) -> None:
         with self.lock:
