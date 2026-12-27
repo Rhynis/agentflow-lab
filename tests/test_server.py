@@ -45,6 +45,46 @@ def test_demo_run_and_replay(client):
     assert client.get("/api/runs/does-not-exist").status_code == 404
 
 
+def write_trace(name, content):
+    path = server.RUNS / name / "trace.jsonl"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(content)
+
+
+def trace_line(kind, **data):
+    return (json.dumps({"kind": kind, **data}, ensure_ascii=False) + "\n").encode()
+
+
+START = trace_line("run_start", task="Việc")
+NODE = trace_line("node_start", node="coder")
+END = trace_line("run_end", outcome="approved", note="xong rồi")
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [END[: len(END) // 2], END[: END.index("ồ".encode()) + 1], END[:-1]],
+    ids=["mid-line", "mid-character", "newline-missing"],
+)
+def test_line_still_being_written_is_ignored(client, caplog, tail):
+    write_trace("r1", START + NODE + tail)
+    runs = client.get("/api/runs")
+    assert runs.status_code == 200
+    assert runs.json() == [{"run_id": "r1", "task": "Việc", "outcome": None}]
+    events = client.get("/api/runs/r1")
+    assert events.status_code == 200
+    assert [e["kind"] for e in events.json()] == ["run_start", "node_start"]
+    assert not [r for r in caplog.records if r.name == "agentflow.dashboard"]
+
+
+def test_unparsable_line_is_skipped_and_logged_once(client, caplog):
+    write_trace("r2", START + b"{broken\n" + END)
+    for _ in range(2):
+        assert client.get("/api/runs").json() == [{"run_id": "r2", "task": "Việc", "outcome": "approved"}]
+        assert [e["kind"] for e in client.get("/api/runs/r2").json()] == ["run_start", "run_end"]
+    logged = [r.getMessage() for r in caplog.records if r.name == "agentflow.dashboard"]
+    assert len(logged) == 1 and "line 2" in logged[0]
+
+
 def test_failed_run_is_reported(client, monkeypatch):
     monkeypatch.setenv("OLLAMA_BASE_URL", "http://127.0.0.1:9")
     assert client.post("/api/run", json={"preset": "local"}).status_code == 200
