@@ -11,6 +11,7 @@ const fmtk = n => { n=n||0; const u=n>=1e6?[1e6,"M"]:n>=1e3?[1e3,"k"]:[1,""]; re
 const short = (s,n=80) => { s=String(s??"").replace(/\s+/g," ").trim(); return s.length>n ? s.slice(0,n-1)+"…" : s; };
 const hhmm = ts => new Date((ts||Date.now()/1000)*1000).toTimeString().slice(0,8);
 const shortModel = m => String(m||"").replace(/^claude-cli:|^ollama:|^anthropic:/,"").replace(/^claude-/,"");
+const boardModel = m => shortModel(m).replace(/-\d{8}(?=\[|$)/,""); // on the board only; the date as pricing.model_key reads it
 const W = 1500, H = 880;
 const COL = {go:"#4cc38a",wait:"#f2b84b",stop:"#e5534b",info:"#6fa8dc",chalk:"#dce4ea",fog:"#8a9ba8"};
 
@@ -109,9 +110,11 @@ function setStatus(n,s){ n.status=s; renderBox(n); }
 let batching=false; // true while many nodes are added: the caller lays them out once
 function layoutAll(){
   if (batching) return;
-  // model pills: top row
+  // model pills: one top row while the widest pill fits the spacing, else wrapped into rows that grow upwards
   const models=[...nodes.values()].filter(n=>n.kind==="model"&&!n.pinned);
-  models.forEach((n,i)=>{ n.x = 120 + i*Math.min(230,(W-240)/Math.max(1,models.length-1||1)); n.y=110; place(n); });
+  const cols=Math.floor((W-240)/(Math.max(0,...models.map(n=>n.w))+12))+1, rows=Math.ceil(models.length/cols);
+  const step=Math.min(230,(W-240)/Math.max(1,Math.min(cols,models.length)-1));
+  models.forEach((n,i)=>{ n.x=120+(i%cols)*step; n.y=rows>1 ? 146-(rows-1-Math.floor(i/cols))*36 : 110; place(n); });
   // sessions: mỗi phiên gốc là một cột, phiên con (implementer, subagent) xếp ngay bên dưới
   const ss=[...nodes.values()].filter(n=>n.kind==="session"&&!n.hidden);
   const ids=new Set(ss.map(n=>n.id.slice(3)));

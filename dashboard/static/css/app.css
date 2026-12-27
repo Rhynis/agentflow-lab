@@ -172,4 +172,4 @@ h4.pad{margin:10px 0 6px;font:600 13px var(--display);color:var(--fog)}
 #legend h3{margin:18px 0 8px;font:600 15px var(--display);color:var(--fog)}
 #legend .help-entry{margin:0 0 12px;padding:0;border:0}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-@media (max-width:900px){main{grid-template-columns:1fr;grid-template-rows:60vh 1fr}#stage{border-right:0;border-bottom:1px solid var(--rail)}header .meter:nth-of-type(n+4){display:none}}
+@media (max-width:900px){main{grid-template-columns:1fr;grid-template-rows:minmax(0,3fr) minmax(0,2fr)}#stage{border-right:0;border-bottom:1px solid var(--rail)}header{flex-wrap:wrap;gap:8px 14px}header .meter.wide{display:none}}
