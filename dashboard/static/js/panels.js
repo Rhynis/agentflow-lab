@@ -141,19 +141,19 @@ function costTotal(){
   }
   for (const [sid,usd] of labCost) if (!counted.has(sid)){ sum+=usd; priced=true; }
   const el=$("#m-cost"); el.textContent=priced ? money(sum)+(unpriced?" + ?":"") : "—";
-  el.title=unpriced ? t("cost_unpriced",{n:fmt(unpriced)}) : "";
+  el.closest(".meter").dataset.extra=unpriced ? t("cost_unpriced",{n:fmt(unpriced)}) : "";
 }
 function costBlock(s){
-  const title=`<h4>${esc(t("cost_title"))}</h4>`;
+  const title=`<h4><span tabindex="0" data-help="cost.title">${esc(t("cost_title"))}</span></h4>`;
   if (s.agent==="codex") return title+`<div class="hint">${esc(t("cost_codex"))}</div>`;
   const c=s.cost; if(!c||(c.total==null&&!c.unpriced_tokens)) return "";
-  const row=(k,v)=>`<span>${esc(k)}</span><div>${esc(v)}</div>`;
-  let rows=row(t("cost_total"),money(c.total));
-  if (!s.parent && (c.subagents!=null||c.subagent_tokens_unpriced)) rows+=row(t("cost_main"),money(c.main))+row(t("cost_subagents"),money(c.subagents));
-  for (const [m,v] of Object.entries(c.by_model||{})) rows+=row(shortModel(m), money(v.cost_usd)+(v.unpriced_tokens?"  "+t("cost_unpriced",{n:fmt(v.unpriced_tokens)}):""));
-  if (c.total!=null) for (const [k,v] of Object.entries(c.by_kind||{})) if (v) rows+=row(t("k_"+k),money(v));
-  const notes=[c.assumed_ttl?t("cost_assumed"):"", priceInfo?t("cost_note",{d:priceInfo.checked}):""].filter(Boolean);
-  return title+`<div class="kv">${rows}</div>${notes.map(x=>`<div class="hint">${esc(x)}</div>`).join("")}`;
+  const row=(k,v,help)=>`<span tabindex="0" data-help="${help}">${esc(k)}</span><div>${esc(v)}</div>`;
+  let rows=row(t("cost_total"),money(c.total),c.unpriced_tokens?"cost.total cost.unpriced":"cost.total");
+  if (!s.parent && (c.subagents!=null||c.subagent_tokens_unpriced)) rows+=row(t("cost_main"),money(c.main),"cost.main")+row(t("cost_subagents"),money(c.subagents),"cost.subagents");
+  for (const [m,v] of Object.entries(c.by_model||{})) rows+=row(shortModel(m), money(v.cost_usd)+(v.unpriced_tokens?"  "+t("cost_unpriced",{n:fmt(v.unpriced_tokens)}):""), "cost.by_model");
+  if (c.total!=null) for (const [k,v] of Object.entries(c.by_kind||{})) if (v) rows+=row(t("k_"+k),money(v),"cost."+k);
+  const notes=[[c.assumed_ttl?t("cost_assumed"):"","cost.assumed"], [priceInfo?t("cost_note",{d:priceInfo.checked}):"","view.pricenote"]].filter(([x])=>x);
+  return title+`<div class="kv">${rows}</div>${notes.map(([x,help])=>`<div class="hint" tabindex="0" data-help="${help}">${esc(x)}</div>`).join("")}`;
 }
 let lampState="connecting";
 function setLamp(s){ lampState=s; const el=$("#lamp"); el.className="lamp "+({go:"go",run:"run",stop:"stop"}[s]||""); el.querySelector("span").textContent=t({go:"live",run:"running",stop:"error",offline:"offline"}[s]||"connecting"); }
@@ -167,21 +167,25 @@ function feed(e,who,text,cls=""){
 
 // =============================================================== follow pane
 let followId=null;
+// Explanation of each row of the follow pane, by its label key.
+const FOLLOW_HELP={fo_task:"follow.task",agent:"follow.agent",fo_project:"follow.project",fo_branch:"follow.branch",
+  fo_model:"follow.model follow.effort",fo_active:"follow.active",fo_mode:"follow.mode",fo_role:"follow.role",fo_ctx:"follow.ctx",
+  fo_version:"follow.version",fo_state:"follow.state",fo_from:"follow.from",fo_inbox:"list.inbox",fo_tokens:"follow.tokens"};
 function select(n){
   const prev=followId; followId=n.id; if (prev&&nodes.get(prev)) renderBox(nodes.get(prev)); renderBox(n);
   followActs=[]; showPane("follow"); renderFollow(true); queueList();
 }
 async function renderFollow(refetch){
   const n=nodes.get(followId), pane=$("#pane-follow"); if(!n) return;
-  const kv=(k,v)=> v ? `<span>${esc(t(k))}</span><div>${esc(v)}</div>` : "";
-  let head=`<div class="follow-head"><h3>${esc(nodeName(n))}</h3><div class="hint">${esc(t("st_"+n.status))}</div><div class="kv">`;
+  const kv=(k,v,help=FOLLOW_HELP[k])=> v ? `<span tabindex="0" data-help="${help}">${esc(t(k))}</span><div>${esc(v)}</div>` : "";
+  let head=`<div class="follow-head"><h3>${esc(nodeName(n))}</h3><div class="hint"><span tabindex="0" data-help="list.status">${esc(t("st_"+n.status))}</span></div><div class="kv">`;
   if (n.kind==="session"){ const s=n.data; const from=s.dispatch_from&&nodes.get("cc:"+s.dispatch_from);
     head+=kv("fo_task",s.title)+kv("agent",(s.agent==="codex"?"Codex":"Claude Code")+(srcLabel(s)?"  "+srcLabel(s):""))+kv("fo_project",s.cwd||[s.project,s.worktree].filter(Boolean).join(" / "))+kv("fo_branch",s.branch)+kv("fo_model",[s.model,s.effort].filter(Boolean).join("  "))
       +kv("fo_active",s.archived?[s.first_ts,s.last_ts].map(x=>new Date(x*1000).toLocaleString(lang==="vi"?"vi-VN":"en-US")).join(" – "):"")
       +kv("fo_mode",s.permission_mode)+kv("fo_role",[s.role,s.inbox?.address].filter(Boolean).join("  "))+kv("fo_ctx",ctxLabel(s,true))+kv("fo_version",s.version)+kv("fo_state",stateLabel(s))
       +kv("fo_from",from?from.name+"  ("+(s.dispatch_label||"")+")":"")+kv("fo_inbox",s.inbox?inboxLabel(s.inbox):"")+kv("fo_tokens",`${fmt(n.tin)} / ${fmt(n.tout)}  cache ${fmt(n.cache)}  ${s.usage?.turns||0} ${t("turns")}`+(s.errors?`  ${s.errors} ${t("errors")}`:""));
     head+=`</div><div class="actions"><button class="btn" id="a-center">${esc(t("center"))}</button><button class="btn" id="a-replay">${esc(t("replay_s"))}</button><a class="btn" id="a-export" download href="/api/sessions/${encodeURIComponent(s.id)}/export.md">${esc(t("export"))}</a></div></div><div class="stats" id="stats"></div>`; }
-  else { head+=kv("fo_model",n.meta)+kv("fo_tokens",(n.tin||n.tout)?`${fmt(n.tin)} / ${fmt(n.tout)}`:"")+`</div></div>`; }
+  else { const lab=n.kind==="lab"; head+=kv("fo_model",n.meta,lab?"lab.meta":"node.model")+kv("fo_tokens",(n.tin||n.tout)?`${fmt(n.tin)} / ${fmt(n.tout)}`:"",lab?"lab.tokens":"node.tokens")+`</div></div>`; }
   head+=`<div class="tl" id="tl"></div>`;
   pane.innerHTML=head;
   if (n.kind==="session"){
@@ -201,9 +205,9 @@ function updateStats(){
   if (pts.length>1){ const x0=pts[0][0], x1=pts[pts.length-1][0]||x0+1, y1=Math.max(...pts.map(p=>p[1]))||1, W2=340, H2=44;
     const P=pts.map(([x,y])=>[(x-x0)/Math.max(1,x1-x0)*W2, H2-2-(y/y1)*(H2-6)]);
     const d="M"+P.map(p=>p[0].toFixed(1)+" "+p[1].toFixed(1)).join(" L");
-    spark=`<h4>${esc(t("stats_tok"))}  <span class="hint">${fmtk(y1)}</span></h4><svg class="spark" viewBox="0 0 ${W2} ${H2}" preserveAspectRatio="none"><path class="area" d="${d} L${W2} ${H2} L0 ${H2} Z"/><path d="${d}"/></svg>`; }
+    spark=`<h4><span tabindex="0" data-help="follow.chart">${esc(t("stats_tok"))}</span>  <span class="hint">${fmtk(y1)}</span></h4><svg class="spark" viewBox="0 0 ${W2} ${H2}" preserveAspectRatio="none"><path class="area" d="${d} L${W2} ${H2} L0 ${H2} Z"/><path d="${d}"/></svg>`; }
   const tools=Object.entries(n.data.tools||{}).sort((a,b)=>b[1]-a[1]).slice(0,6), max=tools[0]?.[1]||1;
-  const bars=tools.length?`<h4>${esc(t("stats_tools"))}</h4><div class="bars">${tools.map(([k,v])=>`<span>${esc(k)}</span><i style="width:${Math.max(4,v/max*100)}%"></i><span class="hint">${v}</span>`).join("")}</div>`:"";
+  const bars=tools.length?`<h4><span tabindex="0" data-help="follow.tools">${esc(t("stats_tools"))}</span></h4><div class="bars">${tools.map(([k,v])=>`<span>${esc(k)}</span><i style="width:${Math.max(4,v/max*100)}%"></i><span class="hint">${v}</span>`).join("")}</div>`:"";
   const cost=costBlock(n.data);
   el.innerHTML=cost+spark+bars; el.style.display=(cost||spark||bars)?"":"none";
 }
@@ -265,7 +269,7 @@ function renderList(){
     if (q && ![s.project,s.worktree,s.branch,s.model,s.title,s.cwd,s.role,s.permission_mode,s.surface].join(" ").toLowerCase().includes(q)) return false;
     return true; }).sort((a,b)=>(b.data.last_ts||0)-(a.data.last_ts||0));
   el.innerHTML = rows.length ? rows.map(n=>{ const s=n.data; const ago=Math.round((Date.now()/1000-(s.last_ts||0))/60);
-    return `<div class="row2 ${n.id===followId?"sel":""}" data-id="${esc(n.id)}"><i class="l ${n.status}"></i><div><div class="nm">${esc(n.name)}<span class="tag">${s.agent==="codex"?"Codex":"Claude"}</span>${s.archived?`<span class="tag">${esc(t("st_archived"))}</span>`:""}</div><div class="sub">${esc(short(s.title||s.last||"",70))}</div><div class="sub">${esc([shortModel(s.model),s.branch,srcLabel(s)].filter(Boolean).join("  "))}</div>${cardLine(s)?`<div class="sub">${esc(cardLine(s))}</div>`:""}${s.inbox?`<div class="sub">${esc(inboxLabel(s.inbox))}</div>`:""}</div><div class="rt">${fmtk(n.tin+n.tout)}<br>${esc(rowCost(s))}<br>${ago<1?"<1":ago} min</div></div>`; }).join("")
+    return `<div class="row2 ${n.id===followId?"sel":""}" data-id="${esc(n.id)}"><i class="l ${n.status}" data-help="list.status"></i><div><div class="nm" data-help="list.name">${esc(n.name)}<span class="tag">${s.agent==="codex"?"Codex":"Claude"}</span>${s.archived?`<span class="tag" data-help="list.archived">${esc(t("st_archived"))}</span>`:""}</div><div class="sub" data-help="list.title">${esc(short(s.title||s.last||"",70))}</div><div class="sub" data-help="list.meta">${esc([shortModel(s.model),s.branch,srcLabel(s)].filter(Boolean).join("  "))}</div>${cardLine(s)?`<div class="sub" data-help="list.card">${esc(cardLine(s))}</div>`:""}${s.inbox?`<div class="sub" data-help="list.inbox">${esc(inboxLabel(s.inbox))}</div>`:""}</div><div class="rt"><div data-help="list.tokens">${fmtk(n.tin+n.tout)}</div><div data-help="list.cost">${esc(rowCost(s))}</div><div data-help="list.ago">${ago<1?"<1":ago} min</div></div></div>`; }).join("")
     : `<div class="empty">${esc(t("no_sessions"))}</div>`;
   el.querySelectorAll(".row2").forEach(r=>r.onclick=()=>{ const n=nodes.get(r.dataset.id); if(n){ if(n.hidden) setWindow(WINDOWS.find(w=>+w*3600>=Date.now()/1000-(n.data.last_ts||0))||"all"); centerOn(n); select(n); } });
 }
