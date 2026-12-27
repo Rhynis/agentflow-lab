@@ -32,16 +32,6 @@ COMPARE_SETUPS = [
 ]
 
 
-def maybe_enable_phoenix() -> None:
-    """Optional: also send traces to Arize Phoenix when PHOENIX=1."""
-    if not config.env_bool("PHOENIX", False):
-        return
-    from phoenix.otel import register
-
-    register(project_name="agentflow-lab", auto_instrument=True, verbose=False)
-    print("Phoenix tracing on → http://localhost:6006")
-
-
 def check_busy() -> None:
     """Refuse to start while another heavy LLM job runs (one-job-at-a-time rule for small machines).
 
@@ -119,7 +109,6 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("task", nargs="?", default=DEFAULT_TASK)
     ap.add_argument("--compare", action="store_true", help="compare a shared planner+reviewer session with split sessions")
     args = ap.parse_args(argv)
-    maybe_enable_phoenix()
     if not args.compare:
         _print_run(run_once(args.task))
         return
