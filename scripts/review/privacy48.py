@@ -1,11 +1,8 @@
 """Check that no message text from real transcripts reaches the history archive (reviewer probe, PR #48).
 
 Takes the first 24 characters of every message text of 24 characters or more in the Claude Code
-transcripts, samples up to 5000 of them (seed 1) and searches a SQL dump of the archive for each.
-Prints counts only, never a snippet. Both inputs are only read.
-
-Limit: the dump is SQL text, where an apostrophe is written doubled, so a snippet that has one is
-not found even when the archive holds it.
+transcripts, samples up to 5000 of them (seed 1) and searches the values of every row of every table
+in the archive for each. Prints counts only, never a snippet. Both inputs are only read.
 """
 
 from __future__ import annotations
@@ -48,6 +45,16 @@ def snippets(projects: Path) -> list[str]:
     return found
 
 
+def archive_text(db: Path) -> str:
+    """Return every non-NULL value of every table as one text, one value per line."""
+    values: list[str] = []
+    with contextlib.closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)) as conn:
+        for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall():
+            for row in conn.execute(f'SELECT * FROM "{table}"'):
+                values += [str(v) for v in row if v is not None]
+    return "\n".join(values)
+
+
 def main(argv: list[str] | None = None) -> None:
     """Command-line entry point."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -57,12 +64,15 @@ def main(argv: list[str] | None = None) -> None:
     db = args.db.expanduser()
     if not db.is_file():
         ap.error(f"no archive at {db}")
-    with contextlib.closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)) as conn:
-        dump = "\n".join(conn.iterdump())
+    text = archive_text(db)
     snips = snippets(args.projects.expanduser())
     sample = random.Random(SEED).sample(snips, min(SAMPLE_SIZE, len(snips)))
-    hits = sum(1 for s in sample if s in dump)
-    print(f"message snippets checked: {len(sample)} of {len(snips)}; found in archive dump: {hits}; dump size {len(dump)} chars")
+    hits = sum(1 for s in sample if s in text)
+    quoted = sum(1 for s in sample if "'" in s)
+    print(
+        f"message snippets checked: {len(sample)} of {len(snips)} ({quoted} with an apostrophe); "
+        f"found in archive: {hits}; archive text {len(text)} chars"
+    )
 
 
 if __name__ == "__main__":
