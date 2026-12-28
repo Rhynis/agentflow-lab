@@ -58,7 +58,8 @@ filterwarnings = [
 
 [tool.coverage.run]
 source = ["."]
-omit = ["tests/*", ".venv/*", ".worktrees/*"]
+# scripts/review/*: reviewer probes, run by hand against real local data or a running dashboard.
+omit = ["tests/*", ".venv/*", ".worktrees/*", "scripts/review/*"]
 branch = true
 
 [tool.coverage.report]
