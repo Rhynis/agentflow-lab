@@ -83,9 +83,9 @@ jsonpointer==3.12
     # via
     #   jsonpatch
     #   langchain-core
-langchain-anthropic==1.9.0
+langchain-anthropic==1.9.3
     # via -r requirements.in
-langchain-core==1.9.2
+langchain-core==1.9.7
     # via
     #   langchain-anthropic
     #   langchain-ollama
@@ -109,7 +109,7 @@ langgraph-prebuilt==1.2.0
     # via langgraph
 langgraph-sdk==0.4.17
     # via langgraph
-langsmith==0.16.9
+langsmith==0.18.3
     # via langchain-core
 librt==0.17.0
     # via mypy
@@ -120,7 +120,9 @@ markdown-it-py==4.3.0
 mdurl==0.1.2
     # via markdown-it-py
 meteorjson==3.13.0
-    # via langgraph-sdk
+    # via
+    #   langgraph-sdk
+    #   langsmith
 msgpack==1.2.4
     # via cachecontrol
 mypy==2.5.0
@@ -135,8 +137,6 @@ opentelemetry-api==1.46.1
     # via
     #   anthropic
     #   fastapi
-orjson==3.13.0
-    # via langsmith
 ormsgpack==1.13.1
     # via langgraph-checkpoint
 packageurl-python==0.17.6
