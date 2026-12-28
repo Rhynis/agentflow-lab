@@ -97,16 +97,16 @@ function sessionNode(s){
   n.name = (s.parent? "↳ " : "") + (s.worktree ? `${s.project} / ${s.worktree}` : (s.project||"?"));
   n.meta = [s.archived?t("st_archived"):"", boardModel(s.model)+(s.effort?" "+s.effort:""), srcLabel(s)].filter(Boolean).join("  ");
   n.tin=s.usage?.in||0; n.tout=s.usage?.out||0; n.cache=s.usage?.cache_read||0;
-  n.status=s.archived?"archived":sessStatus(s); n.hidden = !inWindow(s,n.status);
-  n.g.style.display = n.hidden ? "none" : "";
-  renderBox(n);
+  const was=n.hidden; n.status=s.archived?"archived":sessStatus(s); n.hidden = !inWindow(s,n.status);
+  n.g.style.display = n.hidden||n.fold ? "none" : "";
+  renderBox(n); if (n.fold) renderBox(n.fold); // its count card shows what it is doing
   if (s.model) ensureEdge(id,modelNode(s.model).id,{kind:"aux"});
   if (s.parent && nodes.has("cc:"+s.parent)) ensureEdge("cc:"+s.parent,id,{kind:"link",label:"Task",tag:"sub"});
   if (s.dispatch_from && nodes.has("cc:"+s.dispatch_from)) ensureEdge("cc:"+s.dispatch_from,id,{kind:"link",label:s.dispatch_label||"handoff",tag:"dispatch"});
-  if (fresh) layoutAll();
+  if (fresh || was!==n.hidden) layoutAll(); // a card that shows or leaves can change which of its family are folded
   return n;
 }
-function refreshSessionVisibility(){ for (const [id,s] of sessData) sessionNode(s); layoutAll(); for (const e of edges.values()) drawEdge(e); totals(); }
+function refreshSessionVisibility(){ batching=true; for (const [id,s] of sessData) sessionNode(s); batching=false; layoutAll(); for (const e of edges.values()) drawEdge(e); totals(); }
 setInterval(refreshSessionVisibility, 20000);
 function toolNode(name){ return ensureNode("tool:"+name,{kind:"tool",region:"cc",pill:true,name}); }
 function onCC(e){
@@ -183,6 +183,7 @@ const FOLLOW_HELP={fo_task:"follow.task",agent:"follow.agent",fo_project:"follow
   fo_model:"follow.model follow.effort",fo_active:"follow.active",fo_mode:"follow.mode",fo_role:"follow.role",fo_ctx:"follow.ctx",
   fo_version:"follow.version",fo_state:"follow.state",fo_from:"follow.from",fo_inbox:"list.inbox",fo_tokens:"follow.tokens"};
 function select(n){
+  if (n.kind==="fold") return setFamilyOpen(n.data.root.id, !n.data.open); // a count card opens and folds its family
   const prev=followId; followId=n.id; if (prev&&nodes.get(prev)) renderBox(nodes.get(prev)); renderBox(n);
   followActs=[]; showPane("follow"); renderFollow(true); queueList();
 }
@@ -222,7 +223,7 @@ function updateStats(){
   const cost=costBlock(n.data);
   el.innerHTML=cost+spark+bars; el.style.display=(cost||spark||bars)?"":"none";
 }
-function centerOn(n){ view.k=Math.max(view.k,1); view.x=W/2-n.x*view.k; view.y=H/2-n.y*view.k; applyView(); }
+function centerOn(n){ if (n.fold) setFamilyOpen(n.fold.data.root.id,true); view.k=Math.max(view.k,1); view.x=W/2-n.x*view.k; view.y=H/2-n.y*view.k; applyView(); }
 async function replaySession(n){
   const acts=followActs.length?followActs:[]; if(!acts.length) return;
   const t0=acts[0].ts, span=Math.max(1,acts[acts.length-1].ts-t0), scale=Math.min(1,15/span); animate=true;

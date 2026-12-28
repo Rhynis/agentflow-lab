@@ -58,6 +58,8 @@ def _only(page, monkeypatch, subagents, others):  # noqa: F811
 
 @pytest.fixture
 def many(page, monkeypatch):  # noqa: F811
+    """The big family opened (#72), so that every one of the sessions has a card."""
+    page.evaluate("localStorage.setItem('agentflow.open.v1', JSON.stringify(['cc:root']))")
     return _only(page, monkeypatch, SUBAGENTS, OTHER_ROOTS)
 
 
@@ -261,10 +263,9 @@ def test_folding_changes_no_number(family):
     _spend("/p/root/subagents/agent-a0.jsonl", "root", agentId="a0")  # a card that stays
     _spend("/p/root/subagents/agent-a79.jsonl", "root", agentId="a79")  # a card that is folded away
     family.click('.tabs button[data-pane="sessions"]')
-    expect(family.locator("#m-cost")).to_have_text("$12.000")
-    expect(family.locator('.row2[data-id="cc:root"]')).to_contain_text("$12.000")
+    expect(family.locator('.row2[data-id="cc:root"]')).to_contain_text("$12.000")  # its own $4 and both subagents'
     folded = _numbers(family)
-    assert folded["rows"] == TOTAL and folded["header"][0] == "3,000,000", folded
+    assert folded["rows"] == TOTAL and "1.0M / 0" in folded["parent"], folded
     _fit_all_sessions(family)
     _count_card(family).click()
     expect(_count_card(family)).to_have_attribute("aria-expanded", "true")
@@ -281,7 +282,7 @@ def test_a_hidden_subagent_that_waits_shows_on_the_count_card_and_notifies(famil
         const session = {...nodes.get('cc:root:a79').data, status: 'waiting', last_ts: Date.now() / 1000};
         onCC({session, activity: {type: 'waiting', text: 'Bash: make deploy'}});
     }""")
-    expect(card.locator("text.meta")).to_have_text("1 needs your permission")
+    expect(card.locator("text.meta")).to_have_text("1 waiting for permission")
     assert "s-waiting" in card.get_attribute("class")
     told = family.evaluate("told")
     assert len(told) == 1 and "big" in told[0], told

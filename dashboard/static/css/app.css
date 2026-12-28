@@ -77,6 +77,11 @@ select.btn{padding:5px 8px}
 .box.s-done .sig,.box.s-idle .sig{fill:#3d7f61}
 .box.s-waiting .sig{fill:var(--wait);animation:lamp 1.4s infinite}
 .box.s-error .sig{fill:var(--stop)}
+/* the count card of a folded family: its frame also says that a hidden session needs you or failed */
+.box.fold{cursor:pointer}
+.box.fold .frame{stroke-dasharray:6 3}
+.box.fold.s-waiting .frame{stroke:var(--wait)} .box.fold.s-waiting .meta{fill:var(--wait)}
+.box.fold.s-error .frame{stroke:var(--stop)}
 /* a faded card keeps an opaque fill, so the edges drawn under it never show through its text */
 .box.s-stale>:not(.frame){opacity:.5} .box.s-stale .frame{stroke-opacity:.5}
 .box.s-ended>:not(.frame){opacity:.4} .box.s-ended .frame{stroke-opacity:.4}
