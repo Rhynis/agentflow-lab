@@ -53,6 +53,11 @@ def test_header_meters_explain_themselves_on_hover_and_focus_in_both_languages(p
 def test_a_tooltip_stays_inside_the_viewport_in_the_narrow_layout(page):  # noqa: F811
     page.set_viewport_size({"width": 420, "height": 640})
     page.click('.tabs button[data-pane="sessions"]')
+    # The page is still starting when the fixture returns. A target that moves from under the pointer hides
+    # its tooltip (#78), so wait for what moves them: the retention note (asked for after the texts are
+    # filled in) and the sessions, which fill the header meters.
+    expect(page.locator("#retention")).to_be_visible()
+    expect(page.locator('.row2[data-id="cc:ui-s1"]')).to_be_visible()
     tip = page.locator("#tip")
     for selector in ("#lamp", "#window", '.keys [data-help="list.status"]'):
         page.locator(selector).hover()
