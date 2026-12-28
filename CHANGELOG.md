@@ -16,6 +16,9 @@ All notable changes to this project are documented here. The format follows
   model; note when `cleanupPeriodDays` is unset or 30 or less; `agent_sessions.py --since/--until`.
   ADR 8, docs/SESSIONS.md. The board's default window is now 6 h (saved 2 h and 12 h become 6 h and
   24 h).
+- The retention note (#68) follows Claude Code's settings precedence: managed, project local, project,
+  user. It lists the projects that set another value, names the Claude Desktop and Cowork exemption,
+  and says the deletion is a background sweep after a session starts, not "when it starts".
 - Cost estimate (#44): every watched Claude Code session and its subagents priced at API list price
   (`agentflow/pricing.json`, checked 2026-12-24), in the dashboard, `scripts/agent_cost.py` and the
   session card (`cost_usd`, `cost_checked`, `cost_unpriced_tokens`, on `Stop`). Not a bill.
