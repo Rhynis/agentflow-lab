@@ -5,7 +5,7 @@ One row of `sessions` is one conversation: a session, or a subagent (its parent_
 session). A session's total is its own row plus its subagents' rows.
 
 `daily` splits each conversation's tokens and cost by local day and model. `claims` records which
-conversation counts each message id, so a copy of a message in another transcript stays uncounted
+conversation counts each message id and tool call, so a copy in another transcript stays uncounted
 after the first transcript is deleted.
 
 One Archive object writes, behind a lock; every read opens its own read-only connection.
@@ -19,7 +19,7 @@ import json
 import os
 import sqlite3
 import threading
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence, Set
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -123,6 +123,25 @@ class Archive:
         with self._lock:
             return dict(self._conn.execute("SELECT message_id, session_id FROM claims"))
 
+    def claims_of_deleted(self, transcripts: Set[str]) -> dict[str, str]:
+        """Return the claims of conversations whose transcript is not among these paths.
+
+        Their rows cannot be recounted, so what they counted stays theirs.
+        """
+        with self._lock:
+            found = self._conn.execute(
+                "SELECT c.message_id, c.session_id, s.transcript FROM claims c JOIN sessions s ON s.id = c.session_id"
+            )
+            return {key: sid for key, sid, path in found if path not in transcripts}
+
+    def reclaim(self, claims: Mapping[str, str]) -> None:
+        """Move the claims already held to the conversations given here."""
+        with self._lock, self._conn:
+            self._conn.executemany(
+                "UPDATE claims SET session_id = ? WHERE message_id = ? AND session_id != ?",
+                [(sid, key, sid) for key, sid in claims.items()],
+            )
+
     def write(self, records: Sequence[Record]) -> None:
         """Insert or replace conversations in one transaction.
 
@@ -187,22 +206,41 @@ def _tokens(rows: Sequence[sqlite3.Row]) -> dict[str, int]:
     return {kind: sum(r[f"{kind}_tokens"] for r in rows) for kind in TOKEN_KINDS}
 
 
+def add_subagents(cost: Mapping[str, Any], rows: Sequence[sqlite3.Row]) -> dict[str, Any]:
+    """Add archived subagent rows to a cost split (main conversation, subagents, total)."""
+    subagents = _add([cost["subagents"], *[r["cost_usd"] for r in rows]])
+    unpriced = sum(r["unpriced_tokens"] for r in rows)
+    return {
+        "main": cost["main"],
+        "subagents": subagents,
+        "total": _add([cost["main"], subagents]),
+        "by_model": _merge([cost["by_model"], *[json.loads(r["models"]) for r in rows]]),
+        "by_kind": _merge([cost["by_kind"], *[json.loads(r["cost_by_kind"]) for r in rows]]),
+        "unpriced_tokens": cost["unpriced_tokens"] + unpriced,
+        "subagent_tokens_unpriced": cost["subagent_tokens_unpriced"] + unpriced,
+        "assumed_ttl": cost["assumed_ttl"] or any(r["assumed_ttl"] for r in rows),
+    }
+
+
+def add_tools(own: Mapping[str, int], subagents: Sequence[Mapping[str, int]]) -> dict[str, int]:
+    """Tool calls by name of a conversation and its subagents."""
+    return _merge([dict(own), *[dict(tools) for tools in subagents]])
+
+
 def _cost(row: sqlite3.Row, children: Sequence[sqlite3.Row]) -> dict[str, Any]:
     """Return the cost split the board shows: main conversation, subagents, total."""
-    rows = [row, *children]
-    subagents = _add([c["cost_usd"] for c in children])
     by_kind = dict.fromkeys((*pricing.KINDS, pricing.WEB_SEARCH), 0.0)
-    by_kind.update(_merge([json.loads(r["cost_by_kind"]) for r in rows]))
-    return {
+    by_kind.update(json.loads(row["cost_by_kind"]))
+    own = {
         "main": row["cost_usd"],
-        "subagents": subagents,
-        "total": _add([row["cost_usd"], subagents]),
-        "by_model": _merge([json.loads(r["models"]) for r in rows]),
+        "subagents": None,
+        "by_model": json.loads(row["models"]),
         "by_kind": by_kind,
-        "unpriced_tokens": sum(r["unpriced_tokens"] for r in rows),
-        "subagent_tokens_unpriced": sum(c["unpriced_tokens"] for c in children),
-        "assumed_ttl": any(r["assumed_ttl"] for r in rows),
+        "unpriced_tokens": row["unpriced_tokens"],
+        "subagent_tokens_unpriced": 0,
+        "assumed_ttl": bool(row["assumed_ttl"]),
     }
+    return add_subagents(own, children)
 
 
 def _entry(row: sqlite3.Row, children: Sequence[sqlite3.Row]) -> Entry:
@@ -232,6 +270,7 @@ def _entry(row: sqlite3.Row, children: Sequence[sqlite3.Row]) -> Entry:
             "turns": row["turns"],
         },
         "tools": json.loads(row["tools"]),
+        "total_tools": add_tools(json.loads(row["tools"]), [json.loads(c["tools"]) for c in children]),
         "errors": row["errors"],
         "cost_usd": row["cost_usd"],
         "cost_by_model": json.loads(row["models"]),
@@ -254,6 +293,12 @@ def _entries(conn: sqlite3.Connection, where: str, args: Sequence[Any]) -> list[
     ).fetchall():
         children.setdefault(child["parent_id"], []).append(child)
     return [_entry(r, children.get(r["id"], [])) for r in rows]
+
+
+def subagents(path: Path, session_id: str) -> list[sqlite3.Row]:
+    """Return the archived rows of a session's subagents."""
+    with reader(path) as conn:
+        return [] if conn is None else conn.execute("SELECT * FROM sessions WHERE parent_id = ?", (session_id,)).fetchall()
 
 
 def entries(path: Path, since: float = 0.0, until: float | None = None) -> list[Entry]:

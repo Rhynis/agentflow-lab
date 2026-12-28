@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from agentflow import history
+from agentflow import history, transcripts
 from dashboard.sessions import SessionWatcher
 
 spec = importlib.util.spec_from_file_location(
@@ -193,6 +193,26 @@ def test_a_row_whose_transcript_is_gone_stays_and_its_copy_is_not_counted_again(
     found = {e["id"]: e for e in start().archived(0)}
     assert counted(found[ORIGINAL]) == ({"Bash": 1}, 1, M)
     assert counted(found[RESUMED]) == ({"Read": 1}, 0, M)
+
+
+def test_one_bad_transcript_or_a_broken_archive_does_not_stop_the_start(project, start, monkeypatch, caplog):
+    original_and_resumed(project, age=NOW)
+    read = transcripts.Ledger.read
+
+    def flaky(ledger, path, *args):
+        if path.stem == ORIGINAL:
+            raise RuntimeError("bad file")
+        return read(ledger, path, *args)
+
+    monkeypatch.setattr(transcripts.Ledger, "read", flaky)
+    assert {s["id"] for s in start().snapshot()} == {ORIGINAL, RESUMED}
+    assert "could not read" in caplog.text
+
+    w = SessionWatcher(lambda e: None)
+    w.attach(history.Archive(history.db_path()))
+    w.archive.close()
+    w.tick(initial=True)
+    assert len(w.snapshot()) == 2 and "could not settle" in caplog.text
 
 
 def test_a_live_total_includes_a_subagent_only_the_archive_has(project, start):

@@ -81,6 +81,7 @@ class Session:
         self.last = ""
         self.tools: dict[str, int] = {}
         self.errors = 0
+        self._seen: set[str] = set()  # tool calls and results already counted here
         self.recent: deque[Activity] = deque(maxlen=RECENT_ACTIVITY)
         self.tok = {"in": 0, "out": 0, "cache_read": 0, "turns": 0}
         self.ctx_tokens = 0  # context of the latest assistant message: input + cache creation + cache read
@@ -109,16 +110,27 @@ class Session:
         self.status, self.waiting, self.last = "working", False, short(text, SUMMARY_CHARS)
         return {"type": "prompt", "ts": ts, "text": short(text, 4000)}
 
-    def use_tool(self, name: str, inp: Any, ts: float) -> Activity:
-        """Record a tool call and return its activity."""
-        arg = tool_arg(inp)
-        self.tools[name] = self.tools.get(name, 0) + 1
-        self.status, self.waiting, self.last = "working", False, f"{name}: {arg}"
-        return {"type": "tool", "ts": ts, "tool": name, "text": arg, "input": inp}
+    def once(self, key: str) -> bool:
+        """True the first time this session sees a key: a row read again (a rewritten file) never counts twice."""
+        if key in self._seen:
+            return False
+        self._seen.add(key)
+        return True
 
-    def fail(self, text: str, ts: float) -> Activity:
+    def use_tool(self, name: str, inp: Any, ts: float, counted: bool = True) -> Activity:
+        """Record a tool call and return its activity; one that is not counted is marked as a copy."""
+        arg = tool_arg(inp)
+        self.status, self.waiting, self.last = "working", False, f"{name}: {arg}"
+        act = {"type": "tool", "ts": ts, "tool": name, "text": arg, "input": inp}
+        if counted:
+            self.tools[name] = self.tools.get(name, 0) + 1
+        else:
+            act["copy"] = True
+        return act
+
+    def fail(self, text: str, ts: float, counted: bool = True) -> Activity:
         """Record a failed tool call or API error and return its activity."""
-        self.errors += 1
+        self.errors += int(counted)
         return {"type": "result", "ts": ts, "error": True, "text": short(text, 600)}
 
     def add_claude_usage(self, key: str, u: dict[str, Any]) -> None:

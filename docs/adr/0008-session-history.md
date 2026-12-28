@@ -24,7 +24,7 @@ readers work without a server (WAL mode).
 | `schema_version` | the schema's version; code refuses to write a version it does not know |
 | `sessions` | one row per conversation (a session, or a subagent with `parent_id`): id, agent, surface, project and worktree folder names, role, model, per-model counts and cost, effort, first and last activity, status, turns, tool calls by name, error count, the four token kinds (cache writes split 5 min / 1 h), cost, unpriced tokens, price date, transcript path |
 | `daily` | tokens and cost per conversation, local day and model (the per-day chart; the same day rule as `agent_cost.py --by day`) |
-| `claims` | message id -> the conversation that counts it |
+| `claims` | message id or tool call id -> the conversation that counts it |
 
 ### What is never stored
 Prompt text, replies, thinking, tool input, tool output, error messages, session titles (a title is
@@ -55,12 +55,13 @@ if any of their strings appears.
 - History starts with the transcripts still on disk the first time the dashboard runs; anything Claude
   Code deleted before that is gone. It grows only while the dashboard runs or when it next starts.
 - Every start re-reads every transcript. Measured with 500 fixture transcripts (52.7 MB) on the
-  author's Mac: 1.1 s in the background. Larger histories were not measured.
-- A message copied into two transcripts counts for the conversation the archive read first (live
-  transcripts are read before old ones). `agent_cost.py` reads in path order, so the two can give a
-  copied message to different sessions; their sum is the same.
+  author's Mac: 1.1 s in the background. Larger histories were not measured. Since #69 one more pass
+  runs before the first tick: 0.4 s on the same fixture, so the session list fills that much later.
+- A message copied into two transcripts counts for the conversation whose transcript starts earliest
+  (ties by path), in the archive and in `agent_cost.py` alike (#69, [SESSIONS.md](../SESSIONS.md)). At
+  startup the dashboard reads every Claude Code transcript once to settle this before the board fills.
 - A request without a timestamp counts on the day it was read.
 - Codex reports running totals, not requests: its tokens go to the session's first day and latest model,
   unpriced.
-- Tool calls and errors are counted per transcript row, as the board already does: rows copied into a
-  resumed session's transcript are counted in both sessions.
+- Tool calls and tool errors are counted once per `tool_use` id, with the message that made the call
+  (owner decision on #69). API errors are still counted per transcript row.

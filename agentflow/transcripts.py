@@ -3,8 +3,13 @@
 The dashboard's parser, the session-card hook and scripts/agent_cost.py all use these functions, so
 they read the same files and count a request the same way. Transcripts are only ever read.
 
+A resumed session's transcript can repeat another's messages. A message, and the tool calls in it, counts
+in one conversation: the one read first, and claude_files() gives sessions in the order their transcripts
+start (ties by path).
+
 Rows used: type assistant, sessionId, agentId, isSidechain, isApiErrorMessage, cwd, timestamp, uuid,
-message.id, message.model, message.usage. Subagent transcripts live under <session-id>/subagents/.
+message.id, message.model, message.usage, message.content (tool_use ids). Subagent transcripts live under
+<session-id>/subagents/.
 
 Stdlib only, Python 3.9+.
 """
@@ -12,6 +17,7 @@ Stdlib only, Python 3.9+.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import tempfile
@@ -77,22 +83,47 @@ def claude_files(folders: list[Path], cutoff: float = 0.0) -> Iterator[Path]:
     """Yield the transcripts of every session with a file modified after the cutoff, main transcript first.
 
     A session is taken whole (main and all subagent files), so that its total does not depend on which
-    of its files changed recently.
+    of its files changed recently. Sessions come earliest first timestamp first (ties by path): the
+    order that decides which of two transcripts counts a message both hold.
     """
-    for root in folders:
-        if not root.is_dir():
+    mains = [main for root in folders if root.is_dir() for main in _sessions(root, cutoff)]
+    for main in sorted(mains, key=_start_order):
+        if main.is_file():
+            yield main
+        yield from subagent_files(main)
+
+
+def _sessions(root: Path, cutoff: float) -> set[Path]:
+    """The main transcript path of every session under a root with a file modified after the cutoff."""
+    mains: set[Path] = set()
+    for proj in root.iterdir():
+        if not proj.is_dir():
             continue
-        for proj in sorted(root.iterdir()):
-            if not proj.is_dir():
-                continue
-            mains = {f for f in proj.glob("*.jsonl") if fresh(f, cutoff)}
-            for sub in proj.glob("*/subagents/**/*.jsonl"):
-                if fresh(sub, cutoff):
-                    mains.add(proj / f"{sub.relative_to(proj).parts[0]}.jsonl")
-            for main in sorted(mains):
-                if main.is_file():
-                    yield main
-                yield from subagent_files(main)
+        mains.update(f for f in proj.glob("*.jsonl") if fresh(f, cutoff))
+        for sub in proj.glob("*/subagents/**/*.jsonl"):
+            if fresh(sub, cutoff):
+                mains.add(proj / f"{sub.relative_to(proj).parts[0]}.jsonl")
+    return mains
+
+
+def _start_order(main: Path) -> tuple[float, str]:
+    """Sort key of a session: when its transcript starts (its subagents' when the main one is gone), then path."""
+    files = [main] if main.is_file() else subagent_files(main)
+    return min((first_timestamp(f) for f in files), default=math.inf), str(main)
+
+
+def first_timestamp(path: Path) -> float:
+    """The first timestamp written in a transcript; infinity when it has none or cannot be read."""
+    try:
+        with path.open("rb") as fh:
+            for raw in fh:
+                row = parse_line(raw)
+                ts = timestamp(row.get("timestamp")) if row else None
+                if ts is not None:
+                    return ts
+    except OSError:
+        pass
+    return math.inf
 
 
 def identify(path: str, row: Row) -> tuple[str, str | None]:
@@ -132,13 +163,38 @@ def usage_of(row: Row) -> tuple[str, Any, Mapping[str, Any]] | None:
         return None
     if str(msg.get("model") or "").startswith("<"):  # "<synthetic>": written by Claude Code itself, no API request
         return None
-    key = msg.get("id") or row.get("uuid") or str(row.get("timestamp"))
-    return str(key), msg.get("model"), msg["usage"]
+    return message_key(row), msg.get("model"), msg["usage"]
+
+
+def message_key(row: Row) -> str:
+    """The id a message is counted under; repeated on every row of the message."""
+    msg = row.get("message")
+    found = msg.get("id") if isinstance(msg, dict) else None
+    return str(found or row.get("uuid") or row.get("timestamp"))
 
 
 def claim(claims: dict[str, str], key: str, owner: str) -> bool:
     """One message id counts in one place: the first session (or subagent) that reports it owns it."""
     return claims.setdefault(key, owner) == owner
+
+
+def tool_key(tool_use_id: Any) -> str:
+    """The claim key of a tool call; its result carries the same id as tool_use_id."""
+    return f"tool:{tool_use_id}"
+
+
+def claim_tool(claims: dict[str, str], tool_use_id: Any, message: str, owner: str) -> bool:
+    """A tool call counts where its message counts: a copied message's calls are copies too."""
+    return claims.setdefault(tool_key(tool_use_id), claims.get(message, owner)) == owner
+
+
+def tool_uses(row: Row) -> list[Row]:
+    """The tool_use blocks of an assistant row."""
+    msg = row.get("message")
+    content = msg.get("content") if isinstance(msg, dict) else None
+    if row.get("type") != "assistant" or not isinstance(content, list):
+        return []
+    return [c for c in content if isinstance(c, dict) and c.get("type") == "tool_use"]
 
 
 def parse_line(raw: bytes) -> Row | None:
@@ -176,12 +232,15 @@ class Ledger:
         sid, agent = identify(path, row)
         if isinstance(row.get("cwd"), str) and row["cwd"]:
             self.cwds.setdefault(sid, row["cwd"])
+        owner = f"{sid}:{agent}" if agent else sid
         found = usage_of(row)
-        if not found:
+        mine = found is not None and claim(self.claims, found[0], owner)
+        for block in tool_uses(row):
+            if block.get("id"):
+                claim_tool(self.claims, block["id"], message_key(row), owner)
+        if found is None or not mine:
             return
         key, model, usage = found
-        if not claim(self.claims, key, f"{sid}:{agent}" if agent else sid):
-            return
         old = self.records.get(key)
         ts = old.ts if old else timestamp(row.get("timestamp")) or 0.0
         self.records[key] = Record(pricing.request_from_usage(model, usage, agent is not None), sid, agent, ts)
