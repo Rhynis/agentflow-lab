@@ -1,6 +1,7 @@
 # 6. Agent inbox: a channel in the terminal, a hook in VS Code until verified
 
-- Status: proposed (the VS Code part awaits verification on the owner's Mac, below)
+- Status: proposed (terminal channel and VS Code panel hook verified on the owner's Mac on
+  2026-12-22; live push in the panel, step 5 below, is untried)
 - Date: 2026-12-17
 
 ## Context
@@ -57,7 +58,7 @@ What the Claude Code docs say (read 2026-12-17: `channels.md`, `channels-referen
   `initialized` and is a better readiness signal; the grace
   covers the rest of session startup, and the timeout keeps delivery going if a client never lists
   tools. This is a heuristic, not a documented readiness signal: the Mac re-run (start a session
-  with one message already pending) checks it.
+  with one message already pending) passed once, on 68e76df (below).
 - **VS Code = hook fallback until verified.** `python scripts/install_hooks.py --inbox` adds a
   `UserPromptSubmit` hook (messages arrive with the owner's next prompt) and a `Stop` hook that
   blocks the stop once when a message is pending (messages that arrived during a turn are handled
@@ -71,12 +72,35 @@ Run 2026-12-22 on head 09505c8 (Claude Code 2.1.158, terminal): startup notice
 within 5 s, reply in `outbox/claude-ai/` 8 s after sending, message written by the claude.ai session
 through the desktop mount accepted); the 0666 file was rejected with
 `group- or world-writable (mode 0666)`. A message pending at startup was lost, which led to the
-startup gate above; that re-run and the VS Code steps (4–7) are still pending.
+startup gate above.
 
-Not run: the implementer worked in a Linux container where `claude` (2.1.348) could not reach
-`platform.claude.com` ("Unable to connect to Anthropic services ... ERR_PROXY_TUNNEL"), and
-there is no VS Code. Nothing in this ADR was tested in VS Code. Steps, in order; paste each
-output here and change the Status:
+Run 2026-12-22 on head 68e76df, reported in the owner's
+[comment on PR #38](https://github.com/Rhynis/agentflow-lab/pull/38#issuecomment-7947760972),
+which says all four acceptance steps of #37 pass:
+
+- **Startup gate** (Claude Code 2.1.355, terminal): `pong3`, sent before the session started,
+  showed in the session after start, and the reply reached `outbox/owner` (10:40:57Z). The
+  earlier loss is fixed.
+- **Live round trip**: `pong2`, sent from the claude.ai session through the desktop mount, was
+  answered in 8 s.
+- **0666 rejection**: the file landed in `rejected/` with `group- or world-writable (mode 0666)`.
+- **VS Code panel, hook fallback** (VS Code, extension and Claude Code versions not recorded):
+  after `install_hooks.py --inbox`, a message to `agentflow-lab/implementer` stayed pending while
+  no panel prompt ran. In a new panel session the first prompt `hi` got "Hi! pong4", the file
+  moved to `delivered/`, and the session registered `via: hook`. This is steps 6 and 7 below.
+
+The comment gives a Claude Code version for the startup gate only. Its round-trip and 0666
+results match those of the 09505c8 run above (2.1.158), and it does not say they were repeated
+on 68e76df.
+
+**Step 5 (live push in the VS Code panel) is still untried**, so whether the extension can load a
+development channel is unknown. No result is recorded for step 4 (VS Code integrated terminal),
+or for delivery by the `Stop` hook at the end of a turn.
+
+The implementer of #37 ran none of these steps: it worked in a Linux container where `claude`
+(2.1.348) could not reach `platform.claude.com` ("Unable to connect to Anthropic services ...
+ERR_PROXY_TUNNEL"), and there is no VS Code there. The steps it wrote for the Mac, in order (when
+step 5 is run, paste its output here and change the Status):
 
 1. Register once: `claude mcp add --scope user agentflow-inbox -- python3 ~/Projects/agentflow-lab/agentflow/inbox_channel.py`
 2. Terminal: `cd ~/Projects/agentflow-lab && AGENTFLOW_ROLE=planner claude --dangerously-load-development-channels server:agentflow-inbox`.
