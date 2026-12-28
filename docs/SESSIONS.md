@@ -57,6 +57,11 @@ transcript is deleted. It holds numbers, names and ids, **never prompt, reply or
 - **Board.** Windows of 1 h, 6 h, 24 h, 7 d, 30 d and all, or a from/to date range. A session that is
   not followed live is marked **archived**. Its follow pane shows the summary, and the full activity
   and title only while the transcript still exists ("transcript deleted by Claude Code" otherwise).
+- **Large families.** A root session with more than 8 child sessions (subagents and dispatched
+  implementers, nested ones included) shows its first 7 and a `+K subagents` card, so a folded family
+  is never taller than one of 8 drawn whole. Click the card (or press Enter) to open the family and
+  again to fold it; the choice is kept in this browser. The card counts hidden sessions that wait for
+  permission, failed or work. Totals, costs, the Sessions tab and notifications are not affected.
 - **History tab.** Sessions, tokens or cost per local day, by project and model. For windows shorter
   than 7 days it shows the last 30 days.
 - **Command line.**
