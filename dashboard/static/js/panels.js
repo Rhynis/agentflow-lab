@@ -113,7 +113,7 @@ function onCC(e){
   const s=e.session; if(!s) return; const n=sessionNode(s); queueList(); const a=e.activity; if(!a) { if (followId===n.id) updateStats(); totals(); return; }
   const who=n.name;
   if (a.type==="prompt"){ const from=s.dispatch_from&&nodes.has("cc:"+s.dispatch_from)?"cc:"+s.dispatch_from:"owner"; pulse(from,n.id,from==="owner"?COL.wait:COL.chalk,850,from==="owner"?"":"dispatch"); feed(e,who,t("f_prompt")+": "+short(a.text,110)); }
-  else if (a.type==="tool"){ const tn=toolNode(a.tool); tn.count++; renderBox(tn); pulse(n.id,tn.id,COL.chalk,600); feed(e,who,t("f_tool")+" "+a.tool+": "+short(a.text,90)); }
+  else if (a.type==="tool"){ const tn=toolNode(a.tool); if (!a.copy) tn.count++; renderBox(tn); pulse(n.id,tn.id,COL.chalk,600); feed(e,who,t("f_tool")+" "+a.tool+": "+short(a.text,90)); }
   else if (a.type==="result" && a.error){ feed(e,who,t("f_result_err")+": "+short(a.text,110),"bad"); const last=[...(s.tools?Object.keys(s.tools):[])].pop(); if(last) pulse("tool:"+last,n.id,COL.stop,600); }
   else if (a.type==="text"){ if (s.model) pulse(modelNode(s.model).id,n.id,COL.info,600); }
   else if (a.type==="turn_end"){ feed(e,who,t("f_turn")); }
