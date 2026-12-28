@@ -57,6 +57,11 @@ Kho chỉ chứa số liệu, tên và id, **không bao giờ chứa nội dung 
 - **Bảng.** Cửa sổ 1 giờ, 6 giờ, 24 giờ, 7 ngày, 30 ngày, tất cả, hoặc khoảng ngày từ/đến. Phiên không
   được theo dõi trực tiếp được đánh dấu **đã lưu trữ**. Khung theo dõi của nó hiện phần tóm tắt; toàn
   bộ hoạt động và tiêu đề chỉ có khi transcript còn (nếu không: "Claude Code đã xoá transcript").
+- **Họ subagent lớn.** Phiên gốc có hơn 8 phiên con (subagent và implementer được giao việc, kể cả
+  lồng nhau) chỉ hiện 7 phiên đầu và một khối `+K subagent`, nên một họ đã thu gọn không bao giờ cao
+  hơn một họ 8 phiên con vẽ đầy đủ. Bấm vào khối đó (hoặc Enter) để mở, bấm lần nữa để thu gọn; lựa
+  chọn được nhớ trong trình duyệt. Khối này đếm các phiên đang ẩn: chờ cấp quyền, lỗi, đang làm. Tổng,
+  chi phí, tab Phiên và thông báo không đổi.
 - **Tab Lịch sử.** Số phiên, token hoặc chi phí theo từng ngày (giờ địa phương), lọc theo dự án và
   model. Với cửa sổ ngắn hơn 7 ngày, biểu đồ hiện 30 ngày gần nhất.
 - **Dòng lệnh.**
