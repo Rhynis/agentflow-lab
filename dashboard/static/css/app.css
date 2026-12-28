@@ -147,7 +147,7 @@ textarea{width:100%;height:84px;resize:vertical;background:var(--ink);border:1px
 .slist .l.archived{background:transparent;border:1px solid var(--fog)}
 .range{display:inline-flex;gap:8px}
 input[type=date]{color-scheme:dark;padding:4px 8px}
-.notice{display:flex;gap:10px;align-items:flex-start;padding:10px 16px;border-bottom:1px solid var(--rail);color:var(--wait);font-size:12.5px}
+.notice{display:flex;gap:10px;align-items:flex-start;max-height:35%;overflow:auto;flex-shrink:0;padding:10px 16px;border-bottom:1px solid var(--rail);color:var(--wait);font-size:12.5px}
 .notice span{flex:1;overflow-wrap:anywhere}
 .search select{flex:1 1 45%;min-width:0}
 .pad{padding:0 16px}

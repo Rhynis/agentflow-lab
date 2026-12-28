@@ -74,16 +74,36 @@ transcript is deleted. It holds numbers, names and ids, **never prompt, reply or
 
 ### Keeping the transcripts: `cleanupPeriodDays`
 
-Claude Code deletes transcripts older than `cleanupPeriodDays` when it starts; the default is 30 days
-([data usage](https://code.claude.com/docs/en/data-usage.md)). The dashboard reads that one value from
-`~/.claude/settings.json` (never writes it; `CLAUDE_SETTINGS_FILE` moves the path) and shows a
-dismissible note when it is unset or 30 or less. To keep transcripts longer, add to that file:
+Claude Code deletes transcripts older than `cleanupPeriodDays` in a background sweep after a session
+starts; the default is 30 days and the minimum 1
+([settings reference](https://code.claude.com/docs/en/settings-reference.md)). By default it keeps the
+transcripts of sessions started or most recently continued in Claude Desktop or Cowork past that limit
+(v2.1.248 or later; not when managed settings set the value:
+[the `.claude` directory](https://code.claude.com/docs/en/claude-directory.md)).
+
+The dashboard reads that one key, in Claude Code's [precedence](https://code.claude.com/docs/en/settings.md),
+and never writes a settings file:
+
+| Level | Files read |
+|---|---|
+| Managed (wins) | `~/.claude/remote-settings.json` (cache of server-managed settings); else `managed-settings.json` and `managed-settings.d/*.json` in `/Library/Application Support/ClaudeCode/` (macOS), `/etc/claude-code/` (Linux) or `C:\Program Files\ClaudeCode\` (Windows) |
+| Project local | `.claude/settings.local.json` at the repository root (a worktree: the main checkout's), else in the folder the session started in |
+| Project | `.claude/settings.json` in the folder the session started in |
+| User | `~/.claude/settings.json` (`CLAUDE_SETTINGS_FILE` moves it) |
+
+The projects are those of the live sessions and of the transcripts the history backfill read. The note
+shows the managed value, or the user's value with "a project or managed setting may override this" and
+the projects whose files set another value. It appears, and can be dismissed, when a value that applies
+is unset or 30 or less.
+
+Not seen: a macOS configuration profile, the Windows registry, `--settings` on the command line, a
+folder a session moved to with `/cd`, and `CLAUDE_CONFIG_DIR`.
+
+To keep transcripts longer, add to the user settings file:
 
 ```json
 { "cleanupPeriodDays": 3650 }
 ```
-
-Only the user settings file is read: a value set in project or managed settings is not seen.
 
 ## Where each field comes from
 
