@@ -141,15 +141,16 @@ def test_refuses_a_folder_inside_the_main_checkout(setup, git_repo, capsys):
 def test_accepts_a_linked_worktree_even_through_a_symlink(setup, git_repo, tmp_path, capsys):
     linked = git_repo / ".worktrees/i37"
     (tmp_path / "link").symlink_to(linked)
+    (tmp_path / "mainlink").symlink_to(git_repo)
     (linked / "docs").mkdir()
+    # first: the accepted runs below leave stream files behind
+    assert "is the main checkout" in refused(capsys, [str(setup), "--cwd", str(tmp_path / "mainlink"), "--dry-run"])["result"]
     for cwd in (linked, linked / "docs", tmp_path / "link"):
         with pytest.raises(SystemExit) as code:
             dispatch.main([str(setup), "--cwd", str(cwd)])
         got = out(capsys)
         assert code.value.code == 0 and got["cwd"] == str(cwd.resolve())
         assert "allow_main_checkout" not in got
-    (tmp_path / "mainlink").symlink_to(git_repo)
-    assert "is the main checkout" in refused(capsys, [str(setup), "--cwd", str(tmp_path / "mainlink"), "--dry-run"])["result"]
 
 
 def test_refuses_the_main_branch_and_the_default_branch(setup, git_repo, capsys):
