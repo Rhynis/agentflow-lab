@@ -16,9 +16,10 @@ network port.
 | `claude -p` / `scripts/dispatch.py` | never (channels do not load there) | the hand-off already carries the message |
 | claude.ai session | sends and reads replies through files | `scripts/agent_send.py` |
 
-Whether the VS Code extension can load a development channel is **not documented and not yet
-verified**; [ADR 6](adr/0006-agent-inbox.md) lists the steps. Until then the hook is the VS
-Code path. An idle VS Code panel is not woken by a message.
+The hook path in the VS Code panel was verified on the owner's Mac (2026-12-22): a pending message
+arrived with the next prompt. Whether the VS Code extension can load a development channel is
+**not documented and not yet verified**; [ADR 6](adr/0006-agent-inbox.md) has it as step 5. Until
+then the hook is the VS Code path. An idle VS Code panel is not woken by a message.
 
 ## Addresses
 
@@ -62,6 +63,8 @@ rejected counts (never message bodies).
    seconds have passed (if the tools are never listed, it starts after 15 + 3 s). A message sent
    before the session started stays pending and arrives a few seconds after the session opens.
    Claude Code does not acknowledge channel events, and one pushed right at connect time was lost.
+   With the gate, a message sent before the session started showed after start (owner's Mac,
+   2026-12-22, commit 68e76df, Claude Code 2.1.355, terminal).
 3. VS Code (and as a backstop everywhere): install the hooks, then open new sessions.
    ```bash
    python scripts/install_hooks.py --inbox --dry-run   # preview
@@ -93,8 +96,9 @@ python scripts/agent_send.py --read-outbox Gasbot/planner   # replies sent by it
 **From the claude.ai session.** It runs commands in the desktop app's Linux VM, where only
 connected folders are visible. Connect `~/.agentflow` (and the repo) as folders, then run
 `AGENTFLOW_HOME=<mounted .agentflow> python3 <mounted agentflow-lab>/scripts/agent_send.py --from claude-ai --to …`
-(`ls $HOME/mnt/` shows the mount names). Not yet verified: if files written through the mount arrive group- or world-writable or owned by
-another user, the inbox rejects them by design (see `rejected/*.reason`).
+(`ls $HOME/mnt/` shows the mount names). Verified on the owner's Mac (2026-12-22): files written
+through the mount arrive owned by the user and are accepted. A file that arrives group- or
+world-writable or owned by another user is rejected by design (see `rejected/*.reason`).
 
 ## Remote Control is the owner's path
 

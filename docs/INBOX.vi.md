@@ -15,9 +15,11 @@ file JSON trong `~/.agentflow` (đổi chỗ bằng `AGENTFLOW_HOME`). Không m�
 | `claude -p` / `scripts/dispatch.py` | không bao giờ (channel không nạp ở chế độ này) | handoff đã mang nội dung |
 | Phiên claude.ai | gửi tin và đọc trả lời qua file | `scripts/agent_send.py` |
 
-VS Code extension có nạp được development channel hay không thì **tài liệu không nói và chưa được
-kiểm chứng**; [ADR 6](adr/0006-agent-inbox.md) ghi các bước thử. Trước khi có kết quả, hook là
-đường đi cho VS Code. Một khung VS Code đang rảnh sẽ không bị đánh thức bởi tin nhắn.
+Đường hook trong khung VS Code đã được kiểm chứng trên Mac của chủ repo (2026-12-22): tin đang chờ
+tới cùng prompt kế tiếp. VS Code extension có nạp được development channel hay không thì **tài
+liệu không nói và chưa được kiểm chứng**; [ADR 6](adr/0006-agent-inbox.md) ghi ở bước 5. Trước khi
+có kết quả, hook là đường đi cho VS Code. Một khung VS Code đang rảnh sẽ không bị đánh thức bởi
+tin nhắn.
 
 ## Địa chỉ
 
@@ -60,7 +62,9 @@ Danh sách phiên trên dashboard hiện địa chỉ của từng phiên cùng 
    **Cổng khởi động:** server chưa giao tin nào cho tới khi Claude Code đã liệt kê tool của nó và
    thêm 3 giây nữa (nếu tool không bao giờ được liệt kê thì bắt đầu sau 15 + 3 giây). Tin gửi trước
    khi mở phiên vẫn nằm chờ và tới vài giây sau khi phiên mở. Claude Code không xác nhận đã nhận
-   channel event, và một tin đẩy vào ngay lúc vừa kết nối đã bị mất.
+   channel event, và một tin đẩy vào ngay lúc vừa kết nối đã bị mất. Khi có cổng này, tin gửi trước
+   khi mở phiên đã hiện ra sau khi phiên mở (Mac của chủ repo, 2026-12-22, commit 68e76df, Claude
+   Code 2.1.355, terminal).
 3. VS Code (và làm lưới an toàn cho mọi nơi): cài hook rồi mở phiên mới.
    ```bash
    python scripts/install_hooks.py --inbox --dry-run   # xem trước
@@ -92,8 +96,9 @@ dòng `← agentflow-inbox: …`; Claude trả lời bằng tool `reply` của c
 **Từ phiên claude.ai.** Phiên này chạy lệnh trong máy ảo Linux của desktop app, chỉ thấy các thư
 mục đã kết nối. Kết nối `~/.agentflow` (và repo) làm thư mục, rồi chạy
 `AGENTFLOW_HOME=<.agentflow đã mount> python3 <agentflow-lab đã mount>/scripts/agent_send.py --from claude-ai --to …`
-(`ls $HOME/mnt/` cho biết tên mount). Chưa kiểm chứng: nếu file ghi qua mount có quyền ghi cho
-group/others hoặc thuộc user khác, hộp thư sẽ từ chối, đúng như thiết kế (xem `rejected/*.reason`).
+(`ls $HOME/mnt/` cho biết tên mount). Đã kiểm chứng trên Mac của chủ repo (2026-12-22): file ghi qua
+mount thuộc đúng user và được chấp nhận. File nào có quyền ghi cho group/others hoặc thuộc user
+khác thì bị từ chối, đúng như thiết kế (xem `rejected/*.reason`).
 
 ## Remote Control là đường của chủ repo
 
