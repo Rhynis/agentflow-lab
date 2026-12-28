@@ -3,11 +3,12 @@ r"""Hand a handoff file to a headless implementer, so nobody relays messages by 
 Your planner (a Claude Code session) runs this inside the repo:
 
   D=~/agentflow-lab/scripts/dispatch.py
-  python $D HANDOFF.txt --detach              # runs in the background, prints {"status":"started","report_path":...}
+  W=.worktrees/issue-42                       # the implementer's linked worktree (see --cwd below)
+  python $D HANDOFF.txt --cwd $W --detach     # runs in the background, prints {"status":"started","report_path":...}
   python $D --status <report_path>            # progress while running; the full report once done
-  python $D HANDOFF.txt --detach --resume <session-id> \\
+  python $D HANDOFF.txt --cwd $W --detach --resume <session-id> \\
          --message "Read review-43.txt and address every point."      # fix round
-  python $D HANDOFF.txt                       # run and wait (short jobs only: Claude Code's Bash tool times out)
+  python $D HANDOFF.txt --cwd $W              # run and wait (short jobs only: Claude Code's Bash tool times out)
 
 Under the hood:  claude -p "Read HANDOFF.txt and follow it exactly." --model sonnet --effort high
                  --output-format stream-json --permission-mode acceptEdits --permission-prompts none
