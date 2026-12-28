@@ -68,6 +68,7 @@ class Session:
         self.dispatch_from: str | None = None
         self.dispatch_label: str | None = None
         self.cwd: str | None = None
+        self.start_dir: str | None = None  # the first cwd seen: where Claude Code reads project settings
         self.project: str = "?"
         self.worktree: str | None = None
         self.branch: str | None = None
@@ -96,6 +97,7 @@ class Session:
     def set_cwd(self, cwd: str | None) -> None:
         """Update the working directory and the project/worktree names derived from it."""
         if cwd and cwd != self.cwd:
+            self.start_dir = self.start_dir or cwd
             self.cwd = cwd
             self.project, self.worktree = project_of(cwd)
 

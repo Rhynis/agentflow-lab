@@ -97,16 +97,36 @@ Kho chỉ chứa số liệu, tên và id, **không bao giờ chứa nội dung 
 
 ### Giữ transcript lâu hơn: `cleanupPeriodDays`
 
-Claude Code xoá transcript cũ hơn `cleanupPeriodDays` mỗi khi khởi động; mặc định 30 ngày
-([data usage](https://code.claude.com/docs/en/data-usage.md)). Dashboard chỉ đọc đúng giá trị đó từ
-`~/.claude/settings.json` (không bao giờ ghi; `CLAUDE_SETTINGS_FILE` đổi được đường dẫn) và hiện một
-dòng nhắc, có thể ẩn, khi giá trị chưa đặt hoặc từ 30 trở xuống. Muốn giữ lâu hơn, thêm vào file đó:
+Claude Code xoá transcript cũ hơn `cleanupPeriodDays` bằng một lượt quét chạy nền sau khi một phiên
+khởi động; mặc định 30 ngày, tối thiểu 1
+([settings reference](https://code.claude.com/docs/en/settings-reference.md)). Mặc định, transcript của
+phiên được mở hoặc tiếp tục gần nhất trong Claude Desktop hay Cowork được giữ quá hạn đó (từ v2.1.248;
+không áp dụng khi managed settings đặt giá trị:
+[thư mục `.claude`](https://code.claude.com/docs/en/claude-directory.md)).
+
+Dashboard chỉ đọc đúng khoá đó, theo [thứ tự ưu tiên](https://code.claude.com/docs/en/settings.md) của
+Claude Code, và không bao giờ ghi file cài đặt nào:
+
+| Mức | File được đọc |
+|---|---|
+| Managed (thắng) | `~/.claude/remote-settings.json` (bản cache của server-managed settings); không có thì `managed-settings.json` và `managed-settings.d/*.json` trong `/Library/Application Support/ClaudeCode/` (macOS), `/etc/claude-code/` (Linux) hoặc `C:\Program Files\ClaudeCode\` (Windows) |
+| Project local | `.claude/settings.local.json` ở gốc repo (worktree: của checkout chính), không có thì ở thư mục phiên khởi động |
+| Project | `.claude/settings.json` ở thư mục phiên khởi động |
+| User | `~/.claude/settings.json` (`CLAUDE_SETTINGS_FILE` đổi được đường dẫn) |
+
+Dự án là của các phiên đang theo dõi và của các transcript mà bước nạp kho lịch sử đã đọc. Dòng nhắc
+hiện giá trị managed, hoặc giá trị của người dùng kèm câu "cài đặt dự án hoặc managed có thể ghi đè"
+và các dự án đặt giá trị khác. Nó hiện ra, và ẩn được, khi một giá trị đang áp dụng chưa đặt hoặc từ
+30 trở xuống.
+
+Không thấy được: macOS configuration profile, registry của Windows, `--settings` trên dòng lệnh, thư
+mục mà phiên chuyển tới bằng `/cd`, và `CLAUDE_CONFIG_DIR`.
+
+Muốn giữ lâu hơn, thêm vào file cài đặt của người dùng:
 
 ```json
 { "cleanupPeriodDays": 3650 }
 ```
-
-Chỉ đọc file cài đặt của người dùng: giá trị đặt trong cài đặt dự án hoặc managed không được thấy.
 
 ## Mỗi trường lấy từ đâu
 

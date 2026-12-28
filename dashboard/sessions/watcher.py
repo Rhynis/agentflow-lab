@@ -69,6 +69,7 @@ class SessionWatcher:
         self.parsers: list[Parser] = [self.claude, self.codex]
         self.archive: history.Archive | None = None
         self.sessions: dict[str, Session] = {}
+        self.past_dirs: set[str] = set()  # where the Claude Code sessions read by the backfill started
         self.tails: dict[str, Tail] = {}
         self.lock = threading.Lock()
         self._last_scan = 0.0
@@ -134,6 +135,11 @@ class SessionWatcher:
                 logger.exception("could not read the subagents of %s from the history archive", s.id)
             self._archived_subagents[s.id] = (now, rows)
         return rows
+
+    def start_dirs(self) -> set[str]:
+        """Return the folders Claude Code sessions started in: the live ones and those the backfill read."""
+        with self.lock:
+            return self.past_dirs | archive.start_dirs(self.sessions.values())
 
     # ------------------------------------------------------------ history
     def attach(self, store: history.Archive) -> None:

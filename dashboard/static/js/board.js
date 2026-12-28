@@ -31,6 +31,7 @@ const svg = $("#graph");
 const gView = S("g",{},svg);
 const gRegion = S("g",{},gView), gTrack = S("g",{},gView), gLabel = S("g",{},gView), gDot = S("g",{},gView), gBox = S("g",{},gView), gHandle = S("g",{},gView);
 const REG = {lab:{x:20,y:180,w:760,h:660}, cc:{x:810,y:180,w:670,h:660}};
+const CC_MIN = {w:REG.cc.w, h:REG.cc.h}; // layoutAll grows the sessions region past this to hold what it places
 function drawRegions(){
   gRegion.innerHTML="";
   for (const [k,r] of Object.entries(REG)){
@@ -163,10 +164,20 @@ function layoutAll(){
   const parentOf=n=>{ const p=n.data.parent||n.data.dispatch_from; return p&&ids.has(p)?p:null; };
   const kids=n=>ss.filter(c=>parentOf(c)===n.id.slice(3)).sort((a,b)=>a.order-b.order);
   const blocks=ss.filter(n=>!parentOf(n)).sort((a,b)=>a.order-b.order).map(root=>{ const out=[]; const walk=n=>{ out.push(n); kids(n).forEach(walk); }; walk(root); return out; });
-  for (const [n,c,y] of sessionCards(blocks)){ if(n.pinned) continue; n.x=REG.cc.x+120+c*215; n.y=REG.cc.y+115+y; place(n); }
-  // tool pills in sessions region, bottom
+  // right and bottom: the far edges of the cards' slots. A pinned card's slot counts, wherever the card was dragged to.
+  let right=REG.cc.x+CC_MIN.w-25, bottom=0;
+  for (const [n,c,y] of sessionCards(blocks)){
+    const x=REG.cc.x+120+c*215, cy=REG.cc.y+115+y;
+    right=Math.max(right,x+BOX.w/2); bottom=Math.max(bottom,cy+BOX.h/2);
+    if(!n.pinned){ n.x=x; n.y=cy; place(n); }
+  }
+  // tool pills: below the last row of cards, and no higher than their place in the region at its smallest
   const tools=[...nodes.values()].filter(n=>n.kind==="tool"&&!n.pinned).sort((a,b)=>a.name.localeCompare(b.name));
-  tools.forEach((n,i)=>{ const c=i%6, r=Math.floor(i/6); n.x=REG.cc.x+75+c*105; n.y=REG.cc.y+REG.cc.h-70+r*40; place(n); });
+  const top=Math.max(REG.cc.y+CC_MIN.h-70, bottom+30);
+  tools.forEach((n,i)=>{ const c=i%6, r=Math.floor(i/6); n.x=REG.cc.x+75+c*105; n.y=top+r*40; place(n); });
+  if (tools.length) bottom=top+Math.floor((tools.length-1)/6)*40+PILL.h/2;
+  REG.cc.w=right+25-REG.cc.x; REG.cc.h=Math.max(CC_MIN.h, bottom+15-REG.cc.y);
+  drawRegions();
 }
 
 // =============================================================== edges
