@@ -50,8 +50,10 @@ function zoomAt(f,cx,cy){ const k=Math.min(3,Math.max(.3,view.k*f)), r=k/view.k;
 svg.addEventListener("wheel", e => { e.preventDefault(); const p=svgPt(e.clientX,e.clientY); zoomAt(Math.exp(-e.deltaY*.0015),p.x,p.y); }, {passive:false});
 $("#zin").onclick = () => zoomAt(1.2,W/2,H/2);
 $("#zout").onclick = () => zoomAt(1/1.2,W/2,H/2);
-// Fits the board into the viewBox. If the toolbar would cover it, or it is too big even at the smallest zoom, fits it
-// into the visible stage below the toolbar instead; the toolbar is measured on each call because it wraps.
+// The part of the stage below the toolbar, as two corners in viewBox units. Measured on each call: the toolbar wraps.
+function visibleStage(){ const r=svg.getBoundingClientRect(); return [svgPt(r.left,$(".toolbar").getBoundingClientRect().bottom), svgPt(r.right,r.bottom)]; }
+// Fits the board into the viewBox. If the toolbar would cover it, or it is too big even at the smallest zoom, or it is
+// taller in shape than the viewBox and the visible stage shows it larger, fits it into the visible stage instead.
 // A side that still cannot fit starts at the left or top edge (#59); otherwise it is centred.
 function fit(){ const b=gView.getBBox(); if(!b.width) return;
   const pad=30;
@@ -59,8 +61,9 @@ function fit(){ const b=gView.getBBox(); if(!b.width) return;
   const into=(a,z)=>{ view.k=Math.min(2,Math.max(.3,Math.min((z.x-a.x-2*pad)/b.width,(z.y-a.y-2*pad)/b.height)));
     view.x=at(a.x,z.x,b.x,b.width); view.y=at(a.y,z.y,b.y,b.height); };
   into({x:0,y:0},{x:W,y:H});
-  const r=svg.getBoundingClientRect(), free=svgPt(r.left,$(".toolbar").getBoundingClientRect().bottom);
-  if (view.y+b.y*view.k < free.y || b.width*view.k > W || b.height*view.k > H) into(free,svgPt(r.right,r.bottom));
+  const [a,z]=visibleStage();
+  const larger = b.height*W > b.width*H && Math.min((z.x-a.x-2*pad)/b.width,(z.y-a.y-2*pad)/b.height) > view.k;
+  if (larger || view.y+b.y*view.k < a.y || b.width*view.k > W || b.height*view.k > H) into(a,z);
   applyView(); }
 $("#fit").onclick = fit;
 const POS_KEY="agentflow.pos.v2"; let saved={}; try{ saved=JSON.parse(localStorage.getItem(POS_KEY)||"{}"); }catch{}
@@ -100,6 +103,7 @@ function helpNode(n){
 function nodeName(n){ return n.nameKey ? t(n.nameKey) : n.name; }
 function size(n){ if (!n.pill) return {w:BOX.w,h:BOX.h}; const w=Math.max(70, nodeName(n).length*7.2+28); return {w,h:PILL.h}; }
 function renderBox(n){
+  const fold=n.kind==="fold"; if (fold) describeCount(n);
   const {w,h}=size(n); n.w=w; n.h=h;
   n.frame.setAttribute("x",-w/2); n.frame.setAttribute("y",-h/2); n.frame.setAttribute("width",w); n.frame.setAttribute("height",h); n.frame.setAttribute("rx", n.pill? h/2 : 6);
   if (n.pill){ n.nameEl.textContent = nodeName(n) + (n.count? `  ${n.count}`:""); }
@@ -111,8 +115,8 @@ function renderBox(n){
     n.tokEl.setAttribute("x",-w/2+38); n.tokEl.setAttribute("y",-h/2+56); n.tokEl.textContent = (n.tin||n.tout) ? `${fmtk(n.tin)} / ${fmtk(n.tout)}` + (n.cache?`   cache ${fmtk(n.cache)}`:"") : "";
     n.countEl.setAttribute("x",w/2-12); n.countEl.setAttribute("y",h/2-10); n.countEl.textContent = n.count ? "×"+n.count : "";
   }
-  n.g.setAttribute("class", "box"+(n.pill?" pill":"")+" s-"+n.status+(n.id===followId?" selected":"")+(n.status==="working"?" active":""));
-  n.g.setAttribute("aria-label", nodeName(n)+" "+t("st_"+n.status));
+  n.g.setAttribute("class", "box"+(n.pill?" pill":"")+(fold?" fold":"")+" s-"+n.status+(n.id===followId?" selected":"")+(n.status==="working"?" active":""));
+  n.g.setAttribute("aria-label", nodeName(n)+" "+(fold?n.meta:t("st_"+n.status)));
 }
 function place(n){ n.g.setAttribute("transform",`translate(${n.x},${n.y})`); for (const e of edgesOf(n.id)) drawEdge(e); }
 function setStatus(n,s){ n.status=s; renderBox(n); }
@@ -142,9 +146,11 @@ function packed(blocks,cols,rows){
 const TALL=1220; // the height of one column of 12 cards: a board up to this keeps the banded look
 function sessionCards(blocks){
   const short=banded(blocks); if (short.height<=TALL) return short.cards;
-  // the fewest columns that keep the whole drawing about as wide, in proportion, as the viewBox
+  // the fewest columns that keep the whole drawing about as wide, in proportion, as the viewBox, or as the visible
+  // stage where that is taller in shape
+  const [a,z]=visibleStage(), shape=Math.max(H/W,(z.y-a.y)/(z.x-a.x));
   for (let cols=3;;cols++){
-    const rows=Math.floor(((REG.cc.x+cols*215)*H/W-(REG.cc.y+115))/100), tall=packed(blocks,cols,rows);
+    const rows=Math.floor(((REG.cc.x+cols*215)*shape-(REG.cc.y+115))/100), tall=packed(blocks,cols,rows);
     if (tall.height<=rows*100+20) return tall.cards;
   }
 }
@@ -166,7 +172,7 @@ function layoutAll(){
   const blocks=ss.filter(n=>!parentOf(n)).sort((a,b)=>a.order-b.order).map(root=>{ const out=[]; const walk=n=>{ out.push(n); kids(n).forEach(walk); }; walk(root); return out; });
   // right and bottom: the far edges of the cards' slots. A pinned card's slot counts, wherever the card was dragged to.
   let right=REG.cc.x+CC_MIN.w-25, bottom=0;
-  for (const [n,c,y] of sessionCards(blocks)){
+  for (const [n,c,y] of sessionCards(foldFamilies(blocks))){
     const x=REG.cc.x+120+c*215, cy=REG.cc.y+115+y;
     right=Math.max(right,x+BOX.w/2); bottom=Math.max(bottom,cy+BOX.h/2);
     if(!n.pinned){ n.x=x; n.y=cy; place(n); }
@@ -197,10 +203,10 @@ const edgesOf = id => [...edges.values()].filter(e=>e.a===id||e.b===id);
 function anchor(n,dir){ const w=n.w||BOX.w,h=n.h||BOX.h; return {left:[n.x-w/2,n.y,-1,0],right:[n.x+w/2,n.y,1,0],top:[n.x,n.y-h/2,0,-1],bottom:[n.x,n.y+h/2,0,1]}[dir]; }
 function edgeHelp(e){
   if (e.labelKey) return "edge."+e.labelKey.slice(2); // e_pass -> edge.pass
-  return e.tag==="sub" ? "edge.task" : e.tag==="dispatch" ? "edge.dispatch" : "edge.count";
+  return e.tag==="sub"||e.tag==="fold" ? "edge.task" : e.tag==="dispatch" ? "edge.dispatch" : "edge.count";
 }
 function drawEdge(e){
-  const A=nodes.get(e.a), B=nodes.get(e.b); if(!A||!B||A.hidden||B.hidden){ e.path.style.display=e.text.style.display="none"; if(e.handle) e.handle.style.display="none"; return; }
+  const A=nodes.get(e.a), B=nodes.get(e.b); if(!A||!B||A.hidden||B.hidden||A.fold||B.fold){ e.path.style.display=e.text.style.display="none"; if(e.handle) e.handle.style.display="none"; return; }
   e.path.style.display=e.text.style.display=""; if(e.handle) e.handle.style.display="";
   const dx=B.x-A.x, dy=B.y-A.y; let sa,sb;
   if (e.route==="over"){ sa="top"; sb="top"; }
