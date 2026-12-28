@@ -149,7 +149,7 @@ def test_the_sessions_region_holds_every_card_and_the_tool_pills_stay_below_them
     }
     many.select_option("#window", "1")  # every session is an hour old: none is shown, and the region shrinks back
     expect(many.locator("#m-sess")).to_have_text("0")
-    assert _region_size(many) == [670, 660]
+    assert _region_size(many) == [670, 700]  # no card left: only the third row of pills reaches past the smallest size
 
 
 def test_a_few_sessions_keep_their_places(few):
