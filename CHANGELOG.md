@@ -35,6 +35,8 @@ All notable changes to this project are documented here. The format follows
 - Browser test of the dashboard (`pytest -m ui`, Playwright + Chromium) in CI.
 
 ### Fixed
+- Replaying a past run (#63) no longer changes the connection lamp, the Run button or the run list, and
+  sends no desktop notification. It ends with a "Replay finished" toast.
 - Board labels (#54): many model pills wrap into rows instead of overlapping; model names on the board
   drop a trailing date (dated and undated ids of one model share a pill); at 900 px and below, Est. cost
   and Sessions stay in the header, which wraps.

@@ -22,17 +22,19 @@ function addToHeader(e){
   if (e.cost_usd) labCost.set(sid, (labCost.get(sid)||0)+e.cost_usd);
 }
 const isShown = sid => { const n=nodes.get("cc:"+sid); return !!n&&!n.hidden; };
+// The lamp and the Run button show what the server is doing: a replay of a stored run leaves them alone.
+function showRunState(e,lamp,busy){ if (e.replayed) return; setLamp(lamp); $("#run").disabled=busy; }
 function onLab(e){
   labEvents.push(e);
   const id = e.node && !["-","router"].includes(e.node) ? "lab:"+e.node : null; const n=id&&nodes.get(id);
   switch(e.kind){
     case "run_start":
-      setLamp("run"); lastLab="lab:start";
+      showRunState(e,"run",true); lastLab="lab:start";
       for (const r of ["planner","coder","gate","reviewer"]){ const x=nodes.get("lab:"+r); Object.assign(x,{tin:0,tout:0,cache:0,count:0,meta:""}); x.data.events=[]; setStatus(x,"idle"); }
       for (const k of ["sandbox","end"]){ const x=nodes.get("lab:"+k); x.count=0; x.status="idle"; renderBox(x); }
       for (const ed of edges.values()) if (ed.a.startsWith("lab:")) { ed.count=0; drawEdge(ed); }
       if (e.roles) for (const [role,c] of Object.entries(e.roles)){ const x=nodes.get("lab:"+role); x.meta=boardModel(c.model)+(c.effort?"  "+c.effort:""); renderBox(x); ensureEdge(x.id,modelNode(c.model).id,{kind:"aux"}); }
-      feed(e,"Lab",t("f_run")+": "+short(e.task,90)); $("#run").disabled=true; break;
+      feed(e,"Lab",t("f_run")+": "+short(e.task,90)); break;
     case "node_start":
       if(!n) break; if (lastLab && lastLab!==id) pulse(lastLab,id,COL.chalk,850,flowTagBetween(lastLab,id));
       lastLab=id; n.count++; setStatus(n,"working"); break;
@@ -53,13 +55,15 @@ function onLab(e){
       feed(e,"Router",txt); break;}
     case "node_end": if(n){ setStatus(n,"done"); if(followId===id) renderFollow(); } break;
     case "run_end":{
-      setLamp("go"); const end=nodes.get("lab:end"); end.count++; end.status=e.outcome==="approved"?"done":"error"; renderBox(end);
+      showRunState(e,"go",false); const end=nodes.get("lab:end"); end.count++; end.status=e.outcome==="approved"?"done":"error"; renderBox(end);
       if (lastLab) pulse(lastLab,"lab:end",e.outcome==="approved"?COL.go:COL.stop,850,flowTagBetween(lastLab,"lab:end"));
-      feed(e,"Lab",t("f_end",{o:t(e.outcome),i:e.iterations})); $("#run").disabled=false; loadRuns(); toast(t("f_end",{o:t(e.outcome),i:e.iterations}));
+      const done={o:t(e.outcome),i:e.iterations}; feed(e,"Lab",t("f_end",done));
+      if (e.replayed){ toast(t("f_replayed",done)); break; } // no run list reload, no notification
+      loadRuns(); toast(t("f_end",done));
       if (!animate) break; notify(t("n_run",{o:t(e.outcome)})); break;}
     case "run_error":
-      setLamp("stop"); for (const r of ["planner","coder","gate","reviewer"]){ const x=nodes.get("lab:"+r); if (x.status==="working") setStatus(x,"error"); }
-      feed(e,"Lab",e.error,"bad"); toast(short(e.error,160)); $("#run").disabled=false; break;
+      showRunState(e,"stop",false); for (const r of ["planner","coder","gate","reviewer"]){ const x=nodes.get("lab:"+r); if (x.status==="working") setStatus(x,"error"); }
+      feed(e,"Lab",e.error,"bad"); toast(short(e.error,160)); break;
   }
   if (followId && followId===id && e.kind!=="node_end") renderFollow();
   totals();
