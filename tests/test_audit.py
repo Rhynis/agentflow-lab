@@ -26,7 +26,9 @@ def test_ignores_expire(tmp_path):
     assert audit.load_ignores(tmp_path / "empty.toml") == []
 
 
-def test_command_and_exit_code(monkeypatch, capsys):
+def test_command_and_exit_code(tmp_path, monkeypatch, capsys):
+    p = tmp_path / "pyproject.toml"
+    p.write_text(PYPROJECT)
     ran = {}
 
     class Done:
@@ -37,9 +39,13 @@ def test_command_and_exit_code(monkeypatch, capsys):
         return Done()
 
     monkeypatch.setattr(audit.subprocess, "run", fake_run)
-    assert audit.main([], today=date(2027, 1, 13)) == 1  # every repo entry expired: nothing ignored
+    assert audit.main([], today=date(2027, 1, 13), pyproject=p) == 1  # the entry expired: nothing ignored
     assert "--ignore-vuln" not in ran["cmd"] and "--strict" in ran["cmd"]
     assert "expired on 2027-01-12" in capsys.readouterr().err
-    audit.main([], today=date(2026, 12, 13))
-    assert ran["cmd"].count("--ignore-vuln") == 4
-    assert "ignoring PYSEC-2026-4406 (orjson)" in capsys.readouterr().err
+    audit.main([], today=date(2027, 1, 12), pyproject=p)
+    assert ran["cmd"].count("--ignore-vuln") == 1
+    assert "ignoring PYSEC-1 (pkg)" in capsys.readouterr().err
+    p.write_text("[tool.other]\n")
+    audit.main([], today=date(2027, 1, 12), pyproject=p)
+    assert "--ignore-vuln" not in ran["cmd"]
+    assert capsys.readouterr().err == ""
