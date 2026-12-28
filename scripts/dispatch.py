@@ -19,6 +19,9 @@ Permissions (--permission-prompts none): anything that is neither in the allow l
 .claude/settings*.json permissions.allow is DENIED automatically instead of hanging on a prompt.
 Denials are listed in "permission_denials" so the planner knows. Edit scripts/dispatch.config.json
 (created on first run). Never allowed: merging PRs, force-pushing, reset --hard, rm -rf. You keep merge rights.
+
+--cwd must be a linked worktree on its own branch (agentflow/cwd_guard.py); anything else prints
+{"status": "refused", ...} and exits 1. --allow-main-checkout is for repos without worktrees.
 """
 
 import argparse
@@ -32,11 +35,12 @@ import urllib.request
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import IO, Any
+from typing import IO, Any, NoReturn
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from agentflow.claude_bin import find_claude  # noqa: E402
+from agentflow.cwd_guard import refusal  # noqa: E402
 
 CONFIG = Path(os.getenv("DISPATCH_CONFIG", str(HERE / "dispatch.config.json")))
 NOTIFY_TIMEOUT_S = 1
@@ -66,6 +70,7 @@ class Job:
     allow: list[str] = field(default_factory=list)
     deny: list[str] = field(default_factory=list)
     extra_allow: list[str] = field(default_factory=list)
+    allow_main_checkout: bool = False
 
     @property
     def stream_path(self) -> Path:
@@ -132,6 +137,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--status", metavar="REPORT", help="progress or result of a detached run")
     ap.add_argument("--report-path", help=argparse.SUPPRESS)
     ap.add_argument("--cwd", default=os.getcwd(), help="where the implementer works (default: current directory)")
+    ap.add_argument("--allow-main-checkout", action="store_true", help="accept a main checkout or main/default branch as --cwd")
     ap.add_argument("--resume", help="implementer session id, for a fix round")
     ap.add_argument("--message", help="custom prompt (default: Read <handoff> and follow it exactly.)")
     ap.add_argument("--model")
@@ -174,6 +180,7 @@ def make_job(args: argparse.Namespace, cfg: dict[str, Any]) -> Job:
         allow=list(cfg["allow"]),
         deny=list(cfg["deny"]),
         extra_allow=list(args.allow),
+        allow_main_checkout=args.allow_main_checkout,
     )
 
 
@@ -199,6 +206,7 @@ def detach(job: Job) -> dict[str, Any]:
     ]
     child += ["--resume", job.resume] if job.resume else []
     child += ["--message", job.message] if job.message else []
+    child += ["--allow-main-checkout"] if job.allow_main_checkout else []
     for a in job.extra_allow:
         child += ["--allow", a]
     log_path = job.report_path.with_suffix(".log")
@@ -299,6 +307,7 @@ def run(job: Job) -> dict[str, Any]:
         "cwd": str(job.cwd),
         "stream_log": str(job.stream_path),
         "report_path": str(job.report_path),
+        **({"allow_main_checkout": True} if job.allow_main_checkout else {}),
     }
     job.report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
     notify(
@@ -312,6 +321,17 @@ def run(job: Job) -> dict[str, Any]:
         },
     )
     return report
+
+
+def refuse(job: Job, why: str, dry_run: bool) -> NoReturn:
+    """Say why no implementer was started, keep that in the report for --status, and exit 1."""
+    log(f"refused: {why}")
+    report = {"status": "refused", "is_error": True, "result": why, "cwd": str(job.cwd), "handoff": str(job.handoff)}
+    if not dry_run:
+        report["report_path"] = str(job.report_path)
+        job.report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+    print(json.dumps(report, ensure_ascii=False))
+    sys.exit(1)
 
 
 def status(report_path: Path) -> dict[str, Any]:
@@ -347,8 +367,12 @@ def main(argv: list[str] | None = None) -> None:
         print(json.dumps(status(Path(args.status).expanduser()), ensure_ascii=False))
         return
     job = make_job(args, load_config())
+    why = refusal(job.cwd, job.allow_main_checkout)  # before the lock file and any child process
+    if why:
+        refuse(job, why, args.dry_run)
     if args.dry_run:
-        print(json.dumps({"cwd": str(job.cwd), "cmd": job.command()}, indent=2))
+        used = {"allow_main_checkout": True} if job.allow_main_checkout else {}
+        print(json.dumps({"cwd": str(job.cwd), **used, "cmd": job.command()}, indent=2))
         return
     if args.detach:
         print(json.dumps(detach(job), ensure_ascii=False))
