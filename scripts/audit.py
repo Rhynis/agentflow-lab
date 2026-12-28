@@ -46,10 +46,10 @@ def command(active: list[Ignore], requirements: Path) -> list[str]:
     return [sys.executable, "-m", "pip_audit", "-r", str(requirements), "--strict", *flags]
 
 
-def main(argv: list[str] | None = None, today: date | None = None) -> int:
-    """Run the audit and return pip-audit's exit code."""
+def main(argv: list[str] | None = None, today: date | None = None, pyproject: Path = ROOT / "pyproject.toml") -> int:
+    """Run the audit with the advisories accepted in `pyproject` and return pip-audit's exit code."""
     del argv  # no options yet
-    active, expired = split(load_ignores(ROOT / "pyproject.toml"), today or date.today())
+    active, expired = split(load_ignores(pyproject), today or date.today())
     for i in active:
         print(f"audit: ignoring {i.id} ({i.package}) until {i.until}, see {i.issue}", file=sys.stderr)
     for i in expired:
