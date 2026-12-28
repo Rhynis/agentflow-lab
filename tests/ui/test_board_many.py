@@ -66,6 +66,12 @@ def few(page, monkeypatch):  # noqa: F811
     return _only(page, monkeypatch, 2, 2)
 
 
+@pytest.fixture
+def family(page, monkeypatch):  # noqa: F811
+    """The same sessions as `many`, as a browser that never opened the family shows them."""
+    return _only(page, monkeypatch, SUBAGENTS, OTHER_ROOTS)
+
+
 def _region_size(page):  # noqa: F811
     """Width and height of the sessions region, in board units."""
     return page.evaluate(
@@ -171,3 +177,126 @@ def test_a_pinned_card_does_not_grow_the_sessions_region(few):
     expect(few.locator("#m-sess")).to_have_text("5")
     assert few.evaluate("nodes.get('cc:root:a0').g.getAttribute('transform')") == "translate(930,30000)"
     assert _region_size(few) == [670, 660]
+
+
+# ------------------------------------------------------------------ large families fold into a count card (#72)
+CARDS = 9  # the root, its first 7 subagents and the count card
+HIDDEN = SUBAGENTS - 7
+
+
+def _family(page):  # noqa: F811
+    """The cards of the big family on screen, and every drawn edge that ends at a card which is not."""
+    return page.evaluate("""() => {
+        const drawn = e => e.getClientRects().length > 0;
+        const cards = [...nodes.values()].filter(n => (n.kind === 'session' || n.kind === 'fold') && drawn(n.g));
+        const rects = cards.map(n => n.g.getBoundingClientRect());
+        const overlap = (p, q) => p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom;
+        const stage = document.querySelector('#stage').getBoundingClientRect();
+        const inside = r => r.left >= stage.left && r.right <= stage.right && r.top >= stage.top && r.bottom <= stage.bottom;
+        const lines = [...edges.values()].filter(e => e.path.style.display !== 'none');
+        return {
+            family: cards.filter(n => n.id === 'cc:root' || n.id.startsWith('cc:root:') || n.kind === 'fold').length,
+            zoom: parseInt(document.querySelector('#zl').textContent, 10),
+            outside: rects.filter(r => !inside(r)).length,
+            overlaps: rects.flatMap((p, i) => rects.slice(i + 1).filter(q => overlap(p, q))).length,
+            dangling: lines.filter(e => [e.a, e.b].some(id => !drawn(nodes.get(id).g))).map(e => e.k),
+            toCount: lines.filter(e => nodes.get(e.b).kind === 'fold').length,
+        };
+    }""")
+
+
+def _count_card(page):  # noqa: F811
+    return page.locator("#graph g.box.fold")
+
+
+def test_a_big_family_is_folded_and_fit_is_readable(family):
+    _fit_all_sessions(family)
+    _shot(family, "fold-many")
+    _assert_clear_of_toolbar(family, "Fit on a folded family")
+    seen = _family(family)
+    assert seen["family"] <= CARDS and seen["zoom"] >= 60, seen
+    assert seen["outside"] == 0 and seen["overlaps"] == 0 and seen["dangling"] == [] and seen["toCount"] == 1, seen
+    expect(_count_card(family).locator("text.name")).to_have_text(f"+{HIDDEN} subagents")
+    expect(family.locator("#m-sess")).to_have_text(str(TOTAL))
+
+
+def test_the_count_card_opens_and_folds_the_family_and_the_choice_survives_a_reload(family):
+    _fit_all_sessions(family)
+    _count_card(family).click()
+    family.click("#fit")
+    seen = _family(family)
+    assert seen["family"] == SUBAGENTS + 2 and seen["overlaps"] == 0 and seen["dangling"] == [], seen  # + root and "collapse"
+    expect(_count_card(family)).to_have_attribute("aria-expanded", "true")
+    family.reload()
+    expect(family.locator("#m-sess")).to_have_text(str(TOTAL), timeout=30_000)
+    _fit_all_sessions(family)
+    assert _family(family)["family"] == SUBAGENTS + 2
+    _count_card(family).press("Enter")  # the same card folds it again, from the keyboard too
+    assert _family(family)["family"] == CARDS
+    family.reload()
+    expect(family.locator("#m-sess")).to_have_text(str(TOTAL), timeout=30_000)
+    expect(_count_card(family)).to_have_attribute("aria-expanded", "false")
+    assert _family(family)["family"] == CARDS
+
+
+def _spend(path, sid, **extra):
+    reply = {"id": path, "model": "claude-opus-5-6", "content": [], "usage": {"input_tokens": 1_000_000}}  # $4
+    row = {"type": "assistant", "sessionId": sid, "cwd": "/Users/you/code/big", "message": reply, **extra}
+    row["timestamp"] = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    server.watcher.ingest(server.watcher.parsers[0], path, [json.dumps(row).encode()], quiet=False)
+
+
+def _numbers(page):  # noqa: F811
+    """Everything that counts the family: the parent card, the header and the parent's row in the session list."""
+    return {
+        "parent": page.evaluate("[...nodes.get('cc:root').g.querySelectorAll('text')].map(e => e.textContent)"),
+        "header": [page.locator(f"#m-{m}").text_content() for m in ("in", "out", "cache", "cost", "sess")],
+        "cost": page.locator('.row2[data-id="cc:root"] [data-help="list.cost"]').text_content(),
+        "rows": page.locator("#slist .row2").count(),
+    }
+
+
+def test_folding_changes_no_number(family):
+    _spend("/p/root.jsonl", "root")
+    _spend("/p/root/subagents/agent-a0.jsonl", "root", agentId="a0")  # a card that stays
+    _spend("/p/root/subagents/agent-a79.jsonl", "root", agentId="a79")  # a card that is folded away
+    family.click('.tabs button[data-pane="sessions"]')
+    expect(family.locator("#m-cost")).to_have_text("$12.000")
+    expect(family.locator('.row2[data-id="cc:root"]')).to_contain_text("$12.000")
+    folded = _numbers(family)
+    assert folded["rows"] == TOTAL and folded["header"][0] == "3,000,000", folded
+    _fit_all_sessions(family)
+    _count_card(family).click()
+    expect(_count_card(family)).to_have_attribute("aria-expanded", "true")
+    assert _numbers(family) == folded
+
+
+def test_a_hidden_subagent_that_waits_shows_on_the_count_card_and_notifies(family):
+    card = _count_card(family)
+    expect(card.locator("text.meta")).not_to_contain_text("permission")
+    family.evaluate("""() => {
+        window.told = [];
+        window.Notification = class { static permission = 'granted'; constructor(title, o) { told.push(o.body); } };
+        notifyOn = true; animate = true;
+        const session = {...nodes.get('cc:root:a79').data, status: 'waiting', last_ts: Date.now() / 1000};
+        onCC({session, activity: {type: 'waiting', text: 'Bash: make deploy'}});
+    }""")
+    expect(card.locator("text.meta")).to_have_text("1 needs your permission")
+    assert "s-waiting" in card.get_attribute("class")
+    told = family.evaluate("told")
+    assert len(told) == 1 and "big" in told[0], told
+    assert _family(family)["family"] == CARDS
+
+
+def test_picking_a_hidden_subagent_in_the_session_list_opens_its_family(family):
+    family.click('.tabs button[data-pane="sessions"]')
+    family.locator('.row2[data-id="cc:root:a79"]').click()
+    expect(_count_card(family)).to_have_attribute("aria-expanded", "true")
+    expect(family.locator("#graph g.box.selected")).to_be_visible()
+
+
+@pytest.mark.parametrize(("subagents", "counts"), [(8, 0), (9, 1)])
+def test_only_a_family_of_more_than_eight_is_folded(page, monkeypatch, subagents, counts):  # noqa: F811
+    _only(page, monkeypatch, subagents, 2)
+    expect(_count_card(page)).to_have_count(counts)
+    assert _family(page)["family"] == CARDS
