@@ -80,12 +80,20 @@ document.querySelector('.tabs button[data-pane="history"]').addEventListener("cl
 
 // =============================================================== retention note: Claude Code deletes old transcripts
 let retention=null;
-const retentionKey=()=>String(retention.days??"unset"); // dismissed for this value only
+// dismissed for these values only
+const retentionKey=()=>[retention.days??"unset", ...(retention.managed?["managed"]:[]), ...retention.projects.map(p=>`${p.project}=${p.days}`)].join("|");
+function retentionText(){
+  const {days,managed,projects}=retention, d=days??retention.default;
+  if (managed) return [t("ret_managed",{d}), t("ret_history")].join(" ");
+  const list=projects.map(p=>`${p.project} (${p.days})`).join(", ");
+  return [t(days==null?"ret_unset":"ret_short",{d}), t("ret_desktop"), t("ret_override"), list&&t("ret_projects",{list}),
+    d<=retention.default&&t(days==null?"ret_set":"ret_raise"), t("ret_history")].filter(Boolean).join(" ");
+}
 async function loadRetention(){ try{ retention=await (await fetch("/api/retention")).json(); }catch{ return; } renderRetention(); }
 function renderRetention(){
   if (!retention) return;
   let dismissed=null; try{ dismissed=localStorage.getItem("agentflow.retention"); }catch{}
   $("#retention").hidden=!retention.warn||dismissed===retentionKey();
-  $("#retention span").textContent=retention.days==null?t("ret_unset",{d:retention.default}):t("ret_short",{d:retention.days});
+  $("#retention span").textContent=retentionText();
 }
 $("#retention button").onclick=()=>{ try{ localStorage.setItem("agentflow.retention",retentionKey()); }catch{} $("#retention").hidden=true; };

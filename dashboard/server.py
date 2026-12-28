@@ -278,8 +278,8 @@ def history_daily(
 
 @app.get("/api/retention")
 def claude_retention() -> dict[str, Any]:
-    """How long Claude Code keeps transcripts, from the user's settings (read only)."""
-    return retention.status()
+    """How long Claude Code keeps transcripts, from the managed, project and user settings (read only)."""
+    return retention.status(watcher.start_dirs())
 
 
 @app.post("/api/hook")

@@ -10,7 +10,7 @@ import json
 import logging
 import os
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -41,6 +41,11 @@ class Scratch:
         elif parent and not s.parent:
             s.parent = parent
         return s
+
+
+def start_dirs(sessions: Iterable[Session]) -> set[str]:
+    """Return the folders the top-level Claude Code sessions among these started in."""
+    return {s.start_dir for s in sessions if s.agent == "claude" and not s.parent and s.start_dir}
 
 
 def _by_model(s: Session) -> dict[str, dict[str, Any]]:
@@ -165,6 +170,8 @@ def backfill(watcher: SessionWatcher, archive: history.Archive) -> int:
         with watcher.lock:
             save(archive, [r for r in records if r["id"] not in watcher.sessions])
         count += 1
+    with watcher.lock:
+        watcher.past_dirs |= start_dirs(store.sessions.values())
     return count
 
 
