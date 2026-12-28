@@ -3,6 +3,7 @@
 Rows used: type user|assistant, sessionId, cwd, gitBranch, entrypoint, version, isSidechain, agentId,
 isMeta, isApiErrorMessage, message.content (a string or text / tool_use / tool_result blocks),
 message.usage, message.model, message.id, message.stop_reason.
+Tokens, tool calls and tool errors of a message copied from another transcript are not counted again.
 Subagents live in <session>/subagents/*.jsonl (newer) or as isSidechain rows (older).
 """
 
@@ -35,7 +36,7 @@ class ClaudeParser:
         """Watch these ~/.claude/projects-like folders."""
         self.roots = roots
         self.last: Session | None = None  # session touched by the most recent row
-        self.claims: dict[str, str] = {}  # message id -> the session that counts it
+        self.claims: dict[str, str] = {}  # message id or tool call -> the session that counts it
 
     def files(self, cutoff: float) -> Iterator[Path]:
         """Yield the transcripts of every session active after the cutoff."""
@@ -66,8 +67,7 @@ class ClaudeParser:
         s.version = row.get("version") or s.version
         return s
 
-    @staticmethod
-    def _user(s: Session, row: Row, ts: float) -> Iterator[Activity]:
+    def _user(self, s: Session, row: Row, ts: float) -> Iterator[Activity]:
         content = (row.get("message") or {}).get("content")
         blocks = content if isinstance(content, list) else []
         results = [c for c in blocks if isinstance(c, dict) and c.get("type") == "tool_result"]
@@ -79,7 +79,9 @@ class ClaudeParser:
         s.waiting = False
         for c in results:
             if c.get("is_error"):
-                yield s.fail(text_of(c.get("content")), ts)
+                tid = c.get("tool_use_id")
+                mine = not tid or (self.claims.get(transcripts.tool_key(tid), s.id) == s.id and s.once(f"error:{tid}"))
+                yield s.fail(text_of(c.get("content")), ts, mine)
             else:
                 yield {"type": "result", "ts": ts, "error": False, "text": short(text_of(c.get("content")), 600)}
 
@@ -89,6 +91,15 @@ class ClaudeParser:
             key, model, usage = found
             s.add_claude_usage(key, dict(usage))
             s.add_request(key, pricing.request_from_usage(model, usage, s.parent is not None), ts)
+
+    def _count_tool(self, s: Session, row: Row, tid: Any) -> bool:
+        """Claim a tool call; True when this session counts it now."""
+        if not tid:
+            return True
+        if not transcripts.claim_tool(self.claims, tid, transcripts.message_key(row), s.id) or not s.once(f"call:{tid}"):
+            return False
+        s.new_claims.append(transcripts.tool_key(tid))
+        return True
 
     def _assistant(self, s: Session, row: Row, ts: float) -> Iterator[Activity]:
         msg = row.get("message") or {}
@@ -105,7 +116,7 @@ class ClaudeParser:
             if not isinstance(c, dict):
                 continue
             if c.get("type") == "tool_use":
-                yield s.use_tool(c.get("name", "?"), c.get("input"), ts)
+                yield s.use_tool(c.get("name", "?"), c.get("input"), ts, self._count_tool(s, row, c.get("id")))
             elif c.get("type") == "text" and str(c.get("text", "")).strip():
                 yield {"type": "text", "ts": ts, "text": short(c["text"], 4000)}
         if msg.get("stop_reason") == "end_turn":

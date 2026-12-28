@@ -72,6 +72,29 @@ Kho chỉ chứa số liệu, tên và id, **không bao giờ chứa nội dung 
 
   Subagent của một phiên được cộng vào dòng của phiên đó. `--open` đọc thẻ phiên nên không dùng chung được.
 
+### Đếm gì, đếm ở đâu
+
+- **Mỗi message và mỗi lần gọi tool đếm một lần.** Transcript của phiên resume có thể chép lại message
+  của phiên khác. Token và chi phí đếm một lần theo message id, lần gọi tool một lần theo id của
+  `tool_use`, lần gọi lỗi một lần theo `tool_use_id` của `tool_result`. Lần gọi được tính cùng với
+  message đã gọi nó.
+- **Phiên nào nhận message bị chép:** phiên có transcript với mốc thời gian đầu tiên sớm nhất; nếu hai
+  bên bắt đầu cùng lúc thì bên có đường dẫn đứng trước. Dashboard và `scripts/agent_cost.py` đọc theo
+  đúng thứ tự đó nên chia giống nhau. Trước khi đọc gì khác, dashboard đọc mọi transcript Claude Code
+  một lượt để quyết định việc này.
+- **Bảng trực tiếp** (danh sách phiên và khung theo dõi): theo quy tắc trên. Lần gọi bị chép vẫn hiện
+  trong hoạt động nhưng không làm tăng số đếm, kể cả ở ô công cụ.
+- **Kho lưu trữ** (`history.sqlite3`, `agent_sessions.py --since`): cùng quy tắc; bảng `claims` giữ
+  phiên nào được tính từng message và lần gọi tool, cả sau khi transcript bị xoá.
+- **Thẻ phiên:** chỉ có chi phí, không có số lần gọi tool hay số lỗi. Chi phí đọc từ transcript của
+  chính phiên đó và subagent của nó, nên thẻ của phiên resume vẫn gồm cả message bị chép.
+- **Subagent.** Chi phí và token của một phiên gồm cả subagent, trên bảng trực tiếp gồm cả subagent chỉ
+  còn trong kho (transcript đã xoá). `total_tools` trong API cộng cả lần gọi tool của chúng; `tools` và
+  `errors` vẫn là của riêng phiên.
+- **Dòng đã lưu trước khi có quy tắc này** được đếm lại mỗi lần khởi động nếu transcript còn. Dòng có
+  transcript đã mất được giữ nguyên, và bản chép của nó không bị tính lại. Không xoá gì cả.
+- **Chưa khử trùng:** lỗi API bị chép vào transcript resume (không có id `tool_use`), và phiên Codex.
+
 ### Giữ transcript lâu hơn: `cleanupPeriodDays`
 
 Claude Code xoá transcript cũ hơn `cleanupPeriodDays` bằng một lượt quét chạy nền sau khi một phiên

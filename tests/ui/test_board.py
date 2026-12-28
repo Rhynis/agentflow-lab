@@ -377,6 +377,15 @@ def test_board_labels_drop_the_date_of_a_model_id(page):
     expect(box(page, "Coder").locator("text.meta")).to_have_text("haiku-4-5")
 
 
+def test_a_copied_tool_call_does_not_raise_the_tool_count(page):
+    session = {"id": "ui-copy", "project": "resumed", "status": "working", "last_ts": time.time()}
+    call = {"type": "tool", "tool": "CopyTool", "text": "x", "ts": time.time()}
+    page.evaluate(
+        "([s, a]) => { onCC({session: s, activity: a}); onCC({session: s, activity: {...a, copy: true}}); }", [session, call]
+    )
+    expect(box(page, "CopyTool").locator("text.name")).to_have_text("CopyTool 1")
+
+
 def _assert_clear_of_toolbar(page, when):
     """No region title and no node box starts above the bottom of the toolbar."""
     seen = page.evaluate("""() => {

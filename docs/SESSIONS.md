@@ -72,6 +72,29 @@ transcript is deleted. It holds numbers, names and ids, **never prompt, reply or
 
   A session's subagents are added into its line. `--open` reads the cards and cannot be combined.
 
+### What is counted, and where
+
+- **Once per message and tool call.** A resumed session's transcript can repeat another's messages.
+  Tokens and cost count once per message id, a tool call once per `tool_use` id, and a failed one once
+  per `tool_result` `tool_use_id`. A call counts with the message that made it.
+- **Which session gets a copied message:** the one whose transcript has the earliest first timestamp;
+  when two start at the same time, the one whose path sorts first. The dashboard and
+  `scripts/agent_cost.py` read in that order, so they split alike. Before reading anything, the
+  dashboard reads every Claude Code transcript once to settle this.
+- **Live board** (session list and follow pane): the rule above. A copied tool call still shows in the
+  activity, but raises no count, the tool boxes included.
+- **Archive** (`history.sqlite3`, `agent_sessions.py --since`): the same rule; the `claims` table keeps
+  who counts each message and tool call, also after the transcript is deleted.
+- **Session card:** holds cost only, no tool calls or errors. Its cost is read from that session's own
+  transcript and subagents, so a resumed session's card still includes the copied messages.
+- **Subagents.** A session's cost and tokens include its subagents, on the live board also those only
+  the archive still has (transcript deleted). `total_tools` in the API adds their tool calls; `tools`
+  and `errors` stay the session's own.
+- **Rows archived before this rule** are recounted at each start while their transcript exists. A row
+  whose transcript is gone is left as it was, and its copies are not counted again. Nothing is deleted.
+- **Not de-duplicated:** API errors copied into a resumed transcript (they have no `tool_use` id), and
+  Codex sessions.
+
 ### Keeping the transcripts: `cleanupPeriodDays`
 
 Claude Code deletes transcripts older than `cleanupPeriodDays` in a background sweep after a session

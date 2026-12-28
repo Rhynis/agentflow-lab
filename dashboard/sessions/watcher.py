@@ -6,8 +6,10 @@ With a history archive (agentflow/history.py) it also writes each change there, 
 reads the older transcripts into it once.
 """
 
+import json
 import logging
 import os
+import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -20,7 +22,7 @@ from agentflow import history, pricing, transcripts
 from . import archive
 from .claude import ClaudeParser, Hit, Row, Store
 from .codex import CodexParser
-from .model import Activity, Session, stamp
+from .model import INBOX_TTL_S, Activity, Session, stamp
 
 logger = logging.getLogger("agentflow.sessions")
 Publish = Callable[[dict[str, Any]], None]
@@ -71,6 +73,8 @@ class SessionWatcher:
         self.tails: dict[str, Tail] = {}
         self.lock = threading.Lock()
         self._last_scan = 0.0
+        self._settled = False
+        self._archived_subagents: dict[str, tuple[float, list[sqlite3.Row]]] = {}  # parent id -> (read at, rows)
 
     # ------------------------------------------------------------ store
     def get(self, sid: str, agent: str, parent: str | None = None) -> Session:
@@ -94,11 +98,15 @@ class SessionWatcher:
             return (self._view(s), list(s.recent)) if s else (None, [])
 
     def _view(self, s: Session) -> dict[str, Any]:
-        """Return a session's public view plus its cost split: main conversation, subagents, total."""
+        """Return a session's public view plus its totals with subagents: cost split and tool calls.
+
+        A subagent that is not live (its transcript was deleted) counts with its archived row.
+        """
         subagents, total = pricing.Tally(), pricing.Tally()
-        for child in list(self.sessions.values()):
-            if child.parent == s.id:
-                subagents.merge(child.tally)
+        children = [child for child in list(self.sessions.values()) if child.parent == s.id]
+        for child in children:
+            subagents.merge(child.tally)
+        gone = [row for row in self._archived(s) if row["id"] not in self.sessions]
         total.merge(s.tally)
         total.merge(subagents)
         cost = {
@@ -111,7 +119,22 @@ class SessionWatcher:
             "subagent_tokens_unpriced": subagents.unpriced_tokens,
             "assumed_ttl": total.assumed_ttl,
         }
-        return {**s.public(), "cost": cost}
+        total_tools = history.add_tools(s.tools, [c.tools for c in children] + [json.loads(r["tools"]) for r in gone])
+        return {**s.public(), "cost": history.add_subagents(cost, gone) if gone else cost, "total_tools": total_tools}
+
+    def _archived(self, s: Session) -> list[sqlite3.Row]:
+        """The archived subagent rows of a session, read at most every INBOX_TTL_S."""
+        if not self.archive or s.parent:
+            return []
+        now = time.monotonic()
+        read_at, rows = self._archived_subagents.get(s.id, (float("-inf"), []))
+        if now - read_at >= INBOX_TTL_S:
+            try:
+                rows = history.subagents(self.archive.path, s.id)
+            except sqlite3.Error:
+                logger.exception("could not read the subagents of %s from the history archive", s.id)
+            self._archived_subagents[s.id] = (now, rows)
+        return rows
 
     def start_dirs(self) -> set[str]:
         """Return the folders Claude Code sessions started in: the live ones and those the backfill read."""
@@ -202,8 +225,42 @@ class SessionWatcher:
             first = False
             time.sleep(POLL_S)
 
+    def settle(self) -> None:
+        """Decide, before anything is read, which conversation counts each copied message and tool call.
+
+        Every Claude transcript is read in the order scripts/agent_cost.py reads it, so both split alike,
+        however the live files and the backfill are read afterwards. An archive written under another
+        order is corrected here, and the backfill rewrites its rows.
+        """
+        started = time.monotonic()
+        paths = list(transcripts.claude_files(self.claude.roots))
+        ledger = transcripts.Ledger()
+        try:
+            if self.archive:
+                ledger.claims.update(self.archive.claims_of_deleted({str(p) for p in paths}))
+            for path in paths:
+                self._settle_file(ledger, path)
+            if self.archive:
+                self.archive.reclaim(ledger.claims)
+        except sqlite3.Error:  # the board must still start: the claims attach() loaded stay
+            logger.exception("could not settle which session counts copied messages")
+            return
+        with self.lock:
+            self.claude.claims.update(ledger.claims)
+        logger.info("copied messages settled: %d transcripts in %.1f s", len(paths), time.monotonic() - started)
+
+    @staticmethod
+    def _settle_file(ledger: transcripts.Ledger, path: Path) -> None:
+        try:
+            ledger.read(path)
+        except Exception:  # noqa: BLE001 - one unreadable transcript must never stop the watcher
+            logger.exception("could not read %s", path)
+
     def tick(self, initial: bool = False) -> None:
         """Discover new files (every few seconds) and read what was appended to each."""
+        if initial and not self._settled:
+            self.settle()
+            self._settled = True
         now = time.time()
         if initial or now - self._last_scan > RESCAN_S:
             cutoff = now - self.lookback_h * SECONDS_PER_HOUR

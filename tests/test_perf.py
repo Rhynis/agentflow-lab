@@ -120,6 +120,9 @@ def test_startup_with_500_transcripts(tmp_path):
     print(f"first SSE message (from process start): {stream:.2f} s (the request itself {stream_s:.3f} s)")
     print(f"time to backfill done (from process start): {done:.2f} s")
     print(f"backfill itself (server log): {found[1]} transcripts in {found[2]} s")
+    settled = re.search(r"copied messages settled: (\d+) transcripts in ([\d.]+) s", log.read_text())
+    assert settled, log.read_text()
+    print(f"before the first tick, copied messages settled (server log): {settled[1]} transcripts in {settled[2]} s")
     print(
         f"slowest response while backfilling: GET / {slowest['/']:.3f} s, GET /api/history {slowest['/api/history?since=0']:.3f} s"
     )

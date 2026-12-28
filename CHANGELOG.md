@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Counting in the history (#69): tool calls and tool errors copied into a resumed session count once
+  (by `tool_use` id), as tokens do. The dashboard and `scripts/agent_cost.py` give a copied message to
+  the same session, the one whose transcript starts earliest. A live session's totals include
+  subagents whose transcripts were deleted. Archived rows are recounted while their transcripts exist.
+
 ### Added
 - Explanations on the board (#47), in Vietnamese and English: what each metric, field, box and arrow
   is, how it is computed, where the data comes from and its caveats. Shown in a tooltip on hover and
