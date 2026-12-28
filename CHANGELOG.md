@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- `scripts/dispatch.py` refuses a `--cwd` that is the main checkout, on `main` or the default branch, in a
+  repository git cannot read, or a path with whitespace (#73). `--allow-main-checkout` lifts all but the
+  whitespace rule. See docs/DISPATCH.md.
+
 ### Fixed
 - Counting in the history (#69): tool calls and tool errors copied into a resumed session count once
   (by `tool_use` id), as tokens do. The dashboard and `scripts/agent_cost.py` give a copied message to

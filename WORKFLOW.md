@@ -188,7 +188,8 @@ A fix round uses the same header, with the "Create branch" sentence replaced by:
 *"This is a fix round on the existing branch `<branch>` (PR #M, head `<sha>`). Do not
 open a new PR. Merge `origin/main` first, implement the review comment `<url>`, re-run
 every acceptance command, push, and update the PR body."* Saved as `handoff-<N>-fix.txt`.
-Headless: `python scripts/dispatch.py handoff-<N>-fix.txt --detach --resume <session-id>`.
+Headless: `python scripts/dispatch.py handoff-<N>-fix.txt --cwd .worktrees/<short-name> --detach --resume <session-id>`.
+`dispatch.py` refuses a `--cwd` that is the main checkout, so pass the issue's worktree ([docs/DISPATCH.md](docs/DISPATCH.md)).
 
 ## Implementer report
 
