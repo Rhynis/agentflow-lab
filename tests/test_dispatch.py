@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import subprocess
 import time
 from pathlib import Path
 
@@ -91,3 +92,114 @@ def test_status_while_running(tmp_path):
     )
     st = dispatch.status(report)
     assert st == {"status": "running", "session_id": "s1", "recent_tools": ["Edit: a.py"], "log_tail": ""}
+
+
+def git(cwd, *args):
+    subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *args], cwd=cwd, check=True, capture_output=True)
+
+
+def refused(capsys, argv):
+    """Run main, expect a refusal that started nothing, and return the printed JSON."""
+    with pytest.raises(SystemExit) as code:
+        dispatch.main(argv)
+    assert code.value.code == 1
+    got = out(capsys)
+    assert got["status"] == "refused" and got["is_error"] is True
+    handoff = Path(argv[0])
+    assert not list(handoff.parent.glob("*.stream.jsonl")) and not list(handoff.parent.glob("*.log"))  # nothing started
+    assert not (Path(got["cwd"]) / ".dispatch.lock").exists()
+    return got
+
+
+@pytest.mark.parametrize("mode", [[], ["--detach"], ["--dry-run"], ["--resume", "s1"]])
+def test_refuses_the_main_checkout(setup, git_repo, capsys, mode):
+    got = refused(capsys, [str(setup), "--cwd", str(git_repo), *mode])
+    assert "is the main checkout" in got["result"] and "--allow-main-checkout" in got["result"]
+    reports = list(setup.parent.glob("*.report-*.json"))
+    if mode == ["--dry-run"]:
+        assert not reports and "report_path" not in got  # a dry run writes nothing
+    else:
+        assert json.loads(Path(got["report_path"]).read_text())["result"] == got["result"]
+        dispatch.main(["--status", got["report_path"]])
+        assert out(capsys)["result"] == got["result"]
+
+
+def test_refusal_comes_before_the_lock(setup, git_repo, capsys):
+    (git_repo / ".dispatch.lock").write_text("1")  # a running job must not hide the reason
+    with pytest.raises(SystemExit):
+        dispatch.main([str(setup), "--cwd", str(git_repo)])
+    assert "is the main checkout" in out(capsys)["result"]
+    assert (git_repo / ".dispatch.lock").read_text() == "1"
+
+
+def test_refuses_a_folder_inside_the_main_checkout(setup, git_repo, capsys):
+    (git_repo / "docs").mkdir()
+    for cwd in (git_repo / "docs", git_repo / ".git"):
+        assert "is the main checkout" in refused(capsys, [str(setup), "--cwd", str(cwd)])["result"]
+
+
+def test_accepts_a_linked_worktree_even_through_a_symlink(setup, git_repo, tmp_path, capsys):
+    linked = git_repo / ".worktrees/i37"
+    (tmp_path / "link").symlink_to(linked)
+    (linked / "docs").mkdir()
+    for cwd in (linked, linked / "docs", tmp_path / "link"):
+        with pytest.raises(SystemExit) as code:
+            dispatch.main([str(setup), "--cwd", str(cwd)])
+        got = out(capsys)
+        assert code.value.code == 0 and got["cwd"] == str(cwd.resolve())
+        assert "allow_main_checkout" not in got
+    (tmp_path / "mainlink").symlink_to(git_repo)
+    assert "is the main checkout" in refused(capsys, [str(setup), "--cwd", str(tmp_path / "mainlink"), "--dry-run"])["result"]
+
+
+def test_refuses_the_main_branch_and_the_default_branch(setup, git_repo, capsys):
+    git(git_repo, "switch", "-q", "-c", "other")
+    git(git_repo, "worktree", "add", "-q", ".worktrees/on-main", "main")
+    got = refused(capsys, [str(setup), "--cwd", str(git_repo / ".worktrees/on-main")])
+    assert "on branch 'main'" in got["result"]
+    git(git_repo, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+    git(git_repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+    git(git_repo, "worktree", "add", "-q", ".worktrees/on-trunk", "-b", "trunk")
+    got = refused(capsys, [str(setup), "--cwd", str(git_repo / ".worktrees/on-trunk")])
+    assert "on branch 'trunk'" in got["result"]
+
+
+def test_refuses_whitespace_even_with_the_override(setup, git_repo, capsys):
+    git(git_repo, "worktree", "add", "-q", ".worktrees/has space", "-b", "feat-space")
+    cwd = str(git_repo / ".worktrees/has space")
+    for extra in ([], ["--allow-main-checkout"]):
+        assert "contains whitespace" in refused(capsys, [str(setup), "--cwd", cwd, *extra])["result"]
+
+
+def test_git_environment_does_not_change_the_answer(setup, git_repo, monkeypatch, capsys):
+    monkeypatch.setenv("GIT_DIR", str(git_repo / ".git/worktrees/i37"))
+    monkeypatch.setenv("GIT_COMMON_DIR", str(git_repo / ".git"))
+    assert "is the main checkout" in refused(capsys, [str(setup), "--cwd", str(git_repo), "--dry-run"])["result"]
+
+
+def test_refuses_what_git_cannot_inspect(setup, tmp_path, capsys):
+    broken = tmp_path / "broken"
+    broken.mkdir()
+    (broken / ".git").write_text(f"gitdir: {tmp_path / 'gone'}\n")  # a worktree whose repository moved
+    for cwd in (broken, tmp_path / "missing"):
+        assert "git cannot inspect" in refused(capsys, [str(setup), "--cwd", str(cwd)])["result"]
+
+
+@pytest.mark.parametrize("mode", [[], ["--detach"]])
+def test_allow_main_checkout_is_reported(setup, git_repo, capsys, mode):
+    argv = [str(setup), "--cwd", str(git_repo), "--allow-main-checkout", *mode]
+    if not mode:
+        with pytest.raises(SystemExit) as code:
+            dispatch.main(argv)
+        assert code.value.code == 0
+        assert out(capsys)["allow_main_checkout"] is True
+        return
+    dispatch.main(argv)
+    report_path = out(capsys)["report_path"]
+    for _ in range(100):
+        dispatch.main(["--status", report_path])
+        st = out(capsys)
+        if st["status"] == "done":
+            break
+        time.sleep(0.1)
+    assert st["is_error"] is False and st["allow_main_checkout"] is True
