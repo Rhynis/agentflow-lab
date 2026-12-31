@@ -76,7 +76,9 @@ class FakeGH:
     def _comments(self, cmd, repo, number):
         if f"comments:{number}" in self.fail:
             return done(cmd, 1, err="gh: Not Found (HTTP 404)\n")
-        rows = [{"id": i, "body": SECRET, **({"in_reply_to_id": to} if to else {})} for i, to in self._pr(repo, number)["comments"]]
+        rows = [
+            {"id": i, "body": SECRET, **({"in_reply_to_id": to} if to else {})} for i, to in self._pr(repo, number)["comments"]
+        ]
         # gh api --paginate can print one JSON array per page, back to back.
         return done(cmd, out=json.dumps(rows[:1]) + json.dumps(rows[1:]))
 
@@ -106,6 +108,12 @@ def message(address, age_min, sender="proj/planner"):
     path = inbox.send(address, SECRET, sender=sender)
     os.utime(path, (T0 - age_min * 60, T0 - age_min * 60))
     return path.stem
+
+
+def put(home, name, content):
+    """Write a file into the temp AGENTFLOW_HOME, which the fixture does not create."""
+    home.mkdir(exist_ok=True)
+    (home / name).write_text(content)
 
 
 # ------------------------------------------------------------------ GitHub
@@ -238,8 +246,8 @@ def test_old_pending_messages_show_address_age_and_id_only(af_home, capsys):
 def test_claude_ai_mailboxes_are_not_stuck(af_home, capsys):
     default = message("claude-ai", 90)
     assert default not in run(capsys, FakeGH({ALPHA: {}}), "--repo", ALPHA)
-    (af_home / "claude_ai.json").write_text(json.dumps({"addresses": ["chat-one"]}))
-    (af_home / "status.json").write_text(json.dumps({"repos": [ALPHA], "mailboxes": ["proj/chat-two"]}))
+    put(af_home, "claude_ai.json", json.dumps({"addresses": ["chat-one"]}))
+    put(af_home, "status.json", json.dumps({"repos": [ALPHA], "mailboxes": ["proj/chat-two"]}))
     message("chat-one", 90)
     message("proj/chat-two", 90)
     got = report(capsys, FakeGH({ALPHA: {}}))
@@ -248,7 +256,7 @@ def test_claude_ai_mailboxes_are_not_stuck(af_home, capsys):
 
 def test_a_mailbox_list_that_cannot_be_used_is_could_not_check(af_home, capsys):
     message("proj/implementer", 45)
-    (af_home / "claude_ai.json").write_text("{nope")
+    put(af_home, "claude_ai.json", "{nope")
     got = report(capsys, FakeGH({ALPHA: {}}), "--repo", ALPHA)
     assert got["stuck"]["inbox"] == []
     assert [c["what"] for c in got["stuck"]["could_not_check"]] == ["inbox"]
@@ -256,7 +264,7 @@ def test_a_mailbox_list_that_cannot_be_used_is_could_not_check(af_home, capsys):
 
 @pytest.mark.parametrize(("name", "group", "what"), [("inbox", "stuck", "inbox"), ("sessions", "running", "session cards")])
 def test_an_unreadable_folder_is_could_not_check(af_home, capsys, name, group, what):
-    (af_home / name).write_text("not a folder")
+    put(af_home, name, "not a folder")
     got = report(capsys, FakeGH({ALPHA: {}}), "--repo", ALPHA)
     assert [c["what"] for c in got[group]["could_not_check"]] == [what]
 
@@ -281,7 +289,7 @@ def test_running_lists_open_sessions_separately_and_marks_jobs(af_home, capsys):
 
 # ------------------------------------------------------------------ configuration
 def test_repositories_come_from_status_json_unless_given(af_home, capsys):
-    (af_home / "status.json").write_text(json.dumps({"repos": [BETA]}))
+    put(af_home, "status.json", json.dumps({"repos": [BETA]}))
     gh = FakeGH({ALPHA: {}, BETA: {}})
     run(capsys, gh)
     assert {c[c.index("--repo") + 1] for c in gh.calls} == {BETA}
@@ -300,7 +308,7 @@ def test_with_no_repository_github_is_not_shown_as_empty(af_home, capsys):
     "content", ["{nope", "[]", '{"repos": "a/b"}', '{"repos": ["--web"]}', '{"mailboxes": [1]}', '{"mailboxes": ["../x"]}']
 )
 def test_a_bad_status_json_is_an_error(af_home, capsys, content):
-    (af_home / "status.json").write_text(content)
+    put(af_home, "status.json", content)
     with pytest.raises(SystemExit) as exit_info:
         load().main([], now=T0, gh=FakeGH({}))
     assert exit_info.value.code == 2 and "status.json" in capsys.readouterr().err

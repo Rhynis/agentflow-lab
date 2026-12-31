@@ -44,6 +44,47 @@ nhật (`STALE_AFTER_S` trong `agentflow/session_card.py`); nhiều khả năng 
 không còn trên bảng. Đổi lại: một phiên để yên quá 12 giờ (không có prompt nên không có hook) sẽ hiện
 `stale` cho tới prompt kế tiếp; dashboard tính cả dòng cuối của transcript là hoạt động.
 
+## Trạng thái: gì đang chờ bạn, gì đang chạy, gì đang kẹt
+
+```bash
+python3 scripts/agent_status.py --repo owner/name    # --repo dùng lặp lại được
+python3 scripts/agent_status.py                      # các repo trong ~/.agentflow/status.json
+python3 scripts/agent_status.py --minutes 60 --json
+```
+
+`~/.agentflow/status.json` (`AGENTFLOW_HOME` đổi được chỗ) do bạn tự viết; khoá nào cũng tuỳ chọn, và
+`--repo` thay cho `repos`. File không dùng được thì script dừng và báo lỗi.
+
+```json
+{ "repos": ["owner/name"], "mailboxes": ["project/role"] }
+```
+
+Script chỉ đọc và không dùng model nào. Dữ liệu GitHub lấy bằng CLI `gh` với phiên đăng nhập của bạn, qua
+`gh pr list`, `gh pr checks`, `gh issue list` và `gh api --method GET`.
+
+| Nhóm | Liệt kê gì |
+|---|---|
+| Waiting for the owner (chờ chủ repo) | Pull request đang mở, không phải draft, commit đầu nhánh có ít nhất một check đạt và không check nào lỗi, bị huỷ hay đang chờ, và không còn review comment chưa trả lời. Issue đang mở có nhãn `needs-owner` (script không bao giờ gắn nhãn) |
+| Running (đang chạy) | Phiên có thẻ ở trạng thái `open` (chưa kết thúc, không stale), mỗi session id một dòng, đúng như `agent_sessions.py` in |
+| Stuck (đang kẹt) | Pull request đang mở (cả draft) có check lỗi hoặc bị huỷ, kèm tên check; review comment trên dòng code chưa được trả lời, đếm theo pull request; tin trong hộp thư chờ từ 30 phút trở lên (`--minutes`) |
+
+- **Could not check (không kiểm tra được).** Khi thiếu `gh`, chưa đăng nhập, bị từ chối, hoặc không đọc
+  được một thư mục, nhóm đó ghi `could not check …` kèm lý do, phần còn lại vẫn in. Nhóm chỉ ghi
+  `nothing` khi mọi thứ trong nó đã đọc được. Pull request không đọc được check hoặc comment thì không
+  được xếp vào nhóm chờ.
+- **Check.** Commit không có check nào, hoặc chỉ có check bị skip, không được coi là xanh.
+- **Đã trả lời** nghĩa là thread review có reply, của bất kỳ ai, kể cả bot. Trả lời ở tab conversation
+  không tính, và resolve thread mà không reply cũng không tính.
+- **Job headless** chỉ phân biệt được qua vai: phiên có vai bắt đầu bằng `job-` được đánh dấu
+  `headless job`. Đó là vai `dispatch.py` đặt cho job khi
+  [#92](https://github.com/Rhynis/agentflow-lab/issues/92) đã được merge. Job mở trước đó trông như mọi
+  phiên khác: script không phân biệt được.
+- **Hộp thư.** Chỉ hiện địa chỉ, tuổi (theo thời gian của file) và `msg_id`: script không mở file tin
+  nhắn. Hộp thư của các chat claude.ai được đọc mà không nhận, nên bị loại ra: các địa chỉ trong
+  `~/.agentflow/claude_ai.json` (mặc định `claude-ai`, cùng danh sách mà công cụ mailbox dùng,
+  [INBOX.vi.md](INBOX.vi.md)) cộng với `mailboxes` trong `status.json`.
+- **Chi phí.** Mỗi repo hai lần gọi `gh`, mỗi pull request đang mở thêm hai lần, gọi lần lượt.
+
 ## Lịch sử: phiên cũ hơn khoảng nhìn trực tiếp
 
 Dashboard còn giữ một kho lưu trữ, `~/.agentflow/history.sqlite3` (`AGENTFLOW_HOME` đổi được chỗ), cho

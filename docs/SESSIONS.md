@@ -44,6 +44,47 @@ role / inbox address, context of window, Claude Code version, state and last act
 board too. The cost: a session left idle for more than 12 hours (no prompt, so no hook) reads `stale`
 until its next prompt; the dashboard counts the transcript's last row as activity as well.
 
+## Status: what waits for you, what runs, what is stuck
+
+```bash
+python3 scripts/agent_status.py --repo owner/name    # --repo is repeatable
+python3 scripts/agent_status.py                      # the repositories in ~/.agentflow/status.json
+python3 scripts/agent_status.py --minutes 60 --json
+```
+
+`~/.agentflow/status.json` (`AGENTFLOW_HOME` moves it) is yours to write; every key is optional, and
+`--repo` replaces `repos`. A file that cannot be used stops the script with an error.
+
+```json
+{ "repos": ["owner/name"], "mailboxes": ["project/role"] }
+```
+
+It reads only and uses no model. GitHub data comes from the `gh` CLI with your sign-in, through
+`gh pr list`, `gh pr checks`, `gh issue list` and `gh api --method GET`.
+
+| Group | What it lists |
+|---|---|
+| Waiting for the owner | Open pull requests that are not drafts, whose head commit has at least one passed check and no check failed, cancelled or pending, and no unanswered review comment. Open issues with the label `needs-owner` (the script never sets it) |
+| Running | Sessions whose card is `open` (not ended, not stale), one line per session id as `agent_sessions.py` prints it |
+| Stuck | Open pull requests (drafts too) with a failed or cancelled check, named; unanswered inline review comments, a count per pull request; inbox messages pending for 30 minutes or more (`--minutes`) |
+
+- **Could not check.** When `gh` is missing, signed out or refused, or a folder cannot be read, the group
+  says `could not check …` with the reason, and the rest still prints. A group says `nothing` only when
+  everything in it was read. A pull request whose checks or comments cannot be read is not listed as
+  waiting.
+- **Checks.** A commit with no checks, or with only skipped ones, is not green.
+- **Answered** means the review thread has a reply, by anyone, bots included. A reply in the
+  conversation tab does not count, and neither does resolving the thread without a reply.
+- **Headless jobs** can be told apart only by their role: a session whose role starts with `job-` is
+  marked `headless job`. That is the role `dispatch.py` gives its jobs once
+  [#92](https://github.com/Rhynis/agentflow-lab/issues/92) is in. A job started before that looks like
+  any other session: the script cannot tell.
+- **Inbox.** Only the address, age (from the file's time) and `msg_id` are shown: the message files are
+  not opened. Mailboxes of claude.ai chats are read without being claimed, so they are left out: the
+  addresses of `~/.agentflow/claude_ai.json` (default `claude-ai`, the same list the mailbox tools use,
+  [INBOX.md](INBOX.md)) plus `mailboxes` in `status.json`.
+- **Cost.** Two `gh` calls per repository and two more per open pull request, one after another.
+
 ## History: sessions beyond the live lookback
 
 The dashboard also keeps an archive, `~/.agentflow/history.sqlite3` (`AGENTFLOW_HOME` moves it), of
