@@ -194,6 +194,48 @@ def test_inbox_reply_reaches_the_senders_outbox(af_home):
     assert waiting.exists()  # replying does not mark a message read
 
 
+# ------------------------------------------------------------------ <project>/dispatch takes job requests (#90), not mail
+JOB = {"handoff": "/nowhere/handoff-1.txt", "branch": "docs-typo", "worktree": "typo", "timeout_min": 30}
+
+
+@pytest.mark.parametrize("address", ["proj/dispatch", "proj/Dispatch", " proj/DISPATCH "])
+def test_a_dispatch_address_cannot_be_read(af_home, address):
+    path = inbox.send("proj/dispatch", json.dumps(JOB), sender="claude-ai")
+    error, text = call("inbox_read", address=address)
+    assert error and "not a mailbox" in text and "docs-typo" not in text
+    assert path.exists() and inbox.counts("proj/dispatch") == {"pending": 1, "delivered": 0, "rejected": 0}
+
+
+def test_inbox_send_to_dispatch_takes_only_a_request_body(af_home, listen):
+    session = listen()
+    card("s1", session.path, address="proj/dispatch")
+    for body in ("please start a job", "[1]", json.dumps({**JOB, "allow": "Bash"}), json.dumps({"branch": "docs-typo"})):
+        error, text = call("inbox_send", to="proj/dispatch", text=body)
+        assert error and "handoff, branch, worktree" in text
+    assert inbox.counts("proj/dispatch")["pending"] == 0
+    got = serve(tool(1, "inbox_send", to="proj/dispatch", text=json.dumps(JOB)), tool(2, "inbox_read"))
+    assert not failed(got[1]) and "approve" in text_of(got[1]) and "session there" not in text_of(got[1])
+    assert session.messages() == [] and inbox.counts("proj/dispatch") == {"pending": 1, "delivered": 0, "rejected": 0}
+    (waiting,) = inbox.inbox_dir("proj/dispatch").glob("*.json")
+    msg, _ = inbox.read_checked(waiting, "proj/dispatch")
+    assert (msg["from"], json.loads(msg["body"])) == ("claude-ai", JOB)
+
+
+def test_the_answer_to_a_request_cannot_be_replied_to(af_home):
+    answer = inbox.reply("claude-ai", '{"status": "denied"}', sender="proj/dispatch", reply_to="m")
+    assert "denied" in call("inbox_read")[1]  # the chat reads it
+    error, text = call("inbox_reply", msg_id=answer.stem, text="why?")
+    assert error and "not a mailbox" in text and not inbox.outbox_dir("proj/dispatch").exists()
+
+
+def test_a_chat_address_is_never_a_dispatch_address(af_home):
+    allow("claude-ai", "proj/Dispatch")
+    with pytest.raises(ValueError, match="dispatch"):
+        inbox.claude_ai_addresses()
+    assert call("inbox_send", to="proj/planner", text="x")[0] is True
+    assert inbox.counts("proj/planner")["pending"] == 0
+
+
 # ------------------------------------------------------------------ in-process (counted by coverage)
 def call(name, **arguments):
     server = desktop_inbox_mcp.DesktopMailbox(io.StringIO())
