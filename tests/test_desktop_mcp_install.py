@@ -1,7 +1,9 @@
 """scripts/install_hooks.py --desktop-mcp, always on a temp config file: never Claude Desktop's own."""
 
 import json
+import os
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -102,6 +104,22 @@ def test_dry_run_writes_nothing_and_shows_no_other_server(config, capsys):
     before = config.read_bytes()
     assert installer.main(["--desktop-mcp", "--uninstall", "--dry-run"]) == 0
     assert config.read_bytes() == before and len(backups(config)) == 1
+
+
+def test_install_prints_the_script_editor_step_and_runs_nothing(config, monkeypatch, capsys):
+    def refuse(*args, **kwargs):
+        raise AssertionError(f"the installer must not run a command: {args}")
+
+    monkeypatch.setattr(subprocess, "Popen", refuse)
+    monkeypatch.setattr(os, "system", refuse)
+    step = 'display notification "test" with title "Agent inbox"'
+    for argv in (["--desktop-mcp"], ["--desktop-mcp"]):  # a fresh install, then nothing to change
+        assert installer.main(argv) == 0
+        out = capsys.readouterr().out
+        assert step in out and "Script Editor" in out and "Focus" in out
+    for argv in (["--desktop-mcp", "--check"], ["--desktop-mcp", "--uninstall"], ["--desktop-mcp", "--dry-run"]):
+        assert installer.main(argv) == 0
+        assert step not in capsys.readouterr().out
 
 
 def test_a_missing_config_is_created(tmp_path, monkeypatch):
