@@ -29,6 +29,7 @@ for k in (
     "REVIEWER_MODEL",
     "BUSY_PATTERN",
     "AGENTFLOW_ROLE",
+    "AGENTFLOW_HEADLESS",  # set by dispatch.py for its jobs, which run this suite
     "AGENTFLOW_FROM",
     "AGENTFLOW_INBOX_ACTIVE",
     "CLAUDE_CODE_SESSION_ID",
