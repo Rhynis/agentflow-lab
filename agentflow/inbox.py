@@ -145,15 +145,21 @@ def session_address(cwd: str, role: str | None = None) -> str:
     return address
 
 
+def is_session_id(value: Any) -> bool:
+    """Tell whether a value can name one session: a single safe path segment."""
+    return isinstance(value, str) and bool(SEGMENT_RE.fullmatch(value)) and value not in RESERVED
+
+
 def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())
 
 
-def new_message(sender: str, to: str, body: str, reply_to: str | None = None) -> Message:
-    """Build a message with a fresh, sortable id."""
+def new_message(sender: str, to: str, body: str, reply_to: str | None = None, from_session: str | None = None) -> Message:
+    """Build a message with a fresh, sortable id; from_session is the sender's session (agentflow/inbox_wake.py)."""
     ns = time.time_ns()
     msg_id = f"{time.strftime('%Y%m%dT%H%M%S', time.gmtime(ns // 10**9))}.{ns % 10**9:09d}-{secrets.token_hex(3)}"
-    return {"id": msg_id, "from": sender, "to": to, "created": _now(), "body": body, "reply_to": reply_to}
+    msg = {"id": msg_id, "from": sender, "to": to, "created": _now(), "body": body, "reply_to": reply_to}
+    return {**msg, "from_session": from_session} if from_session else msg
 
 
 def write_atomic(folder: Path, name: str, data: dict[str, Any]) -> Path:
@@ -167,17 +173,17 @@ def write_atomic(folder: Path, name: str, data: dict[str, Any]) -> Path:
     return final
 
 
-def send(to: str, body: str, sender: str, reply_to: str | None = None) -> Path:
+def send(to: str, body: str, sender: str, reply_to: str | None = None, from_session: str | None = None) -> Path:
     """Drop a message into the inbox of an address."""
     parse_address(sender)
-    msg = new_message(sender, to, body, reply_to)
+    msg = new_message(sender, to, body, reply_to, from_session)
     return write_atomic(inbox_dir(to), f"{msg['id']}.json", msg)
 
 
-def reply(to: str, body: str, sender: str, reply_to: str) -> Path:
-    """Write a reply into the outbox of the address it answers."""
+def reply(to: str, body: str, sender: str, reply_to: str, from_session: str | None = None) -> Path:
+    """Write a reply into the outbox of the address it answers; inbox_wake.reply() also wakes the asking session."""
     parse_address(sender)
-    msg = new_message(sender, to, body, reply_to)
+    msg = new_message(sender, to, body, reply_to, from_session)
     return write_atomic(outbox_dir(to), f"{msg['id']}.json", msg)
 
 
@@ -203,9 +209,10 @@ def _message_problem(obj: Any, address: str | None) -> str | None:
         return "reply_to is not a string"
     if not is_address(obj["from"]):
         return "bad 'from' address"
-    if address is not None and obj["to"] != address:
-        return f"addressed to {obj['to']!r}, found in the inbox of {address!r}"
-    return None
+    if obj.get("from_session") is not None and not is_session_id(obj["from_session"]):
+        return "from_session is not a session id"
+    misplaced = address is not None and obj["to"] != address
+    return f"addressed to {obj['to']!r}, found in the inbox of {address!r}" if misplaced else None
 
 
 def read_checked(path: Path, address: str | None) -> tuple[Message | None, str]:

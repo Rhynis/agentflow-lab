@@ -49,7 +49,7 @@ jobs:
   py39:
     # The inbox scripts and hooks run under the system python3 (macOS /usr/bin/python3 may be 3.9):
     # agentflow/inbox.py, agentflow/inbox_channel.py, agentflow/inbox_bridge.py, scripts/inbox_bridge.py,
-    # scripts/agent_send.py, scripts/inbox_hook.py,
+    # scripts/agent_send.py, agentflow/inbox_wake.py, scripts/inbox_hook.py,
     # scripts/session_hook.py, and scripts/install_hooks.py, which writes the hook command. Claude Desktop runs
     # agentflow/desktop_inbox_mcp.py with whichever python it is configured with, and the watcher imports
     # agentflow/inbox_notify.py. Their tests, on 3.9,
@@ -64,7 +64,7 @@ jobs:
           python-version: "3.9"
       - run: pip install pytest==8.4.2  # pytest 9 needs Python 3.10; the tests need nothing else
       - name: Tests of the stdlib inbox scripts and hooks (python3 on PATH is 3.9)
-        run: python -m pytest -q tests/test_inbox.py tests/test_inbox_channel.py tests/test_inbox_bridge.py tests/test_inbox_bridge_runs.py tests/test_agent_send.py tests/test_hooks.py tests/test_session_hook.py tests/test_pricing.py tests/test_history_store.py tests/test_desktop_inbox_mcp.py tests/test_inbox_notify.py tests/test_desktop_mcp_install.py tests/test_agent_status.py
+        run: python -m pytest -q tests/test_inbox.py tests/test_inbox_channel.py tests/test_inbox_bridge.py tests/test_inbox_bridge_runs.py tests/test_agent_send.py tests/test_hooks.py tests/test_session_hook.py tests/test_pricing.py tests/test_history_store.py tests/test_desktop_inbox_mcp.py tests/test_desktop_seen.py tests/test_inbox_wake.py tests/test_inbox_notify.py tests/test_desktop_mcp_install.py tests/test_agent_status.py
 
   secrets:
     runs-on: ubuntu-latest

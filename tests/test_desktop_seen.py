@@ -102,6 +102,12 @@ def test_the_first_read_of_an_address_takes_what_it_does_not_show_as_history(af_
     assert bodies(read()) == []
 
 
+def test_a_first_read_with_include_old_leaves_no_history_to_come_back_as_new(af_home):
+    replies(*numbered(0, 25))
+    assert len(bodies(read(include_old=True))) == 20
+    assert bodies(read()) == []
+
+
 def test_reading_another_address_does_not_move_its_marker(af_home):
     allow("claude-ai", RULES)
     read(RULES)

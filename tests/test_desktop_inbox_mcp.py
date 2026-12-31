@@ -248,7 +248,7 @@ def test_tools_in_process(af_home):
     for i in range(desktop_inbox_mcp.OUTBOX_LIMIT + 2):
         inbox.reply("claude-ai", f"reply-{i:02d}", sender="proj/planner", reply_to="m")
     error, text = call("inbox_read")
-    assert not error and "reply-00" not in text and "reply-21" in text and "2 older" in text
+    assert not error and "reply-00" not in text and "reply-21" in text and "2 more new replies" in text
     inbox.send("proj/planner", "peeked", sender="owner")
     assert "peeked" in call("inbox_read", address="proj/planner")[1]
     assert call("inbox_read", address="no/body")[1].endswith("No new messages and no replies for no/body.")

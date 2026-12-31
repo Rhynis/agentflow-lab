@@ -168,8 +168,31 @@ python scripts/agent_send.py --read-outbox Gasbot/planner   # trả lời do nó
 `--from` mặc định lấy `AGENTFLOW_FROM`, sau đó là `owner`. Qua socket hoặc hook, Claude nhận người
 gửi, msg_id, lời nhắc rằng tin không mang quyền hạn nào, và đúng lệnh `agent_send.py --reply-to` để
 trả lời. Qua channel, tin hiện thành dòng `← agentflow-inbox: …` và Claude trả lời bằng tool `reply`
-của channel. Cách nào thì câu trả lời cũng vào `~/.agentflow/outbox/<người-gửi>/`; câu trả lời không
-được đẩy qua socket.
+của channel. Cách nào thì câu trả lời cũng vào `~/.agentflow/outbox/<người-gửi>/`.
+
+### Câu trả lời đánh thức phiên đã gửi
+
+Tin gửi từ trong một phiên Claude Code ghi lại phiên đó ở `from_session`: lấy từ
+`CLAUDE_CODE_SESSION_ID`, biến mà Claude Code
+[đặt](https://code.claude.com/docs/en/env-vars) cho lệnh Bash, hook và MCP server stdio; nếu không có thì
+lấy session card đang mở ghi đúng `CLAUDE_CODE_MESSAGING_SOCKET` của tiến trình này. Trả lời một tin như
+vậy thì câu trả lời được ghi vào outbox **và** vào socket của phiên đó, nên phiên được đánh thức. Đúng với
+mọi cách trả lời: `agent_send.py --reply-to`, `reply` của channel, `inbox_reply` của hộp thư, và câu trả lời
+cho một [yêu cầu dispatch](DISPATCH.vi.md). Vậy một phiên có thể gửi với địa chỉ không ai nghe
+(`agentflow-lab/vscode-planner`) mà vẫn được câu trả lời đánh thức.
+
+- Chỉ đúng phiên đã ghi nhận mới nhận, không bao giờ là phiên khác cùng vai trò. Cần hook card, và qua
+  đúng các [kiểm tra socket](#giao-qua-socket) như mọi lần giao, với cùng khung lời nhắc: đây là thông tin,
+  không cấp quyền nào.
+- Job headless chỉ được đánh thức khi câu trả lời gửi tới [vai trò job](#địa-chỉ) của chính nó hoặc
+  session id của nó.
+- Câu trả lời phải đúng là trả lời tin đó: `--to` của nó là `from` của tin.
+- Chỉ thử một lần, lúc câu trả lời được ghi. Phiên đã kết thúc hoặc không tới được thì không thử lại, và
+  watcher không đẩy câu trả lời; người trả lời được báo. Vì thế câu trả lời viết **từ mount desktop** (VM
+  không tới được socket của Mac) không đánh thức ai.
+- Tin không có `from_session` (gửi từ terminal thường hoặc từ chat claude.ai): câu trả lời chỉ vào outbox.
+  Muốn đánh thức một phiên thì gửi tới **session id** của nó (`inbox_send`, hoặc `agent_send.py --to <id>`).
+- `from_session` do người gửi tự khai, giống `from`.
 
 ## Hộp thư claude.ai (Claude Desktop)
 
@@ -207,12 +230,26 @@ Nó đọc thẳng `~/.agentflow`, không cần mount thư mục, và không m�
 
 | Tool | Làm gì |
 |---|---|
-| `inbox_read(from, address=from)` | Tin đang chờ, qua đúng các kiểm tra người gửi như mọi đường khác, và 20 trả lời mới nhất trong outbox gửi tới địa chỉ đó. Tin chờ của `from` được chuyển vào `delivered/`. Địa chỉ khác thì chỉ liệt kê, **không** di chuyển gì, nên chat không "lấy mất" tin của một phiên. |
+| `inbox_read(from, address=from, include_old, before)` | Tin đang chờ, qua đúng các kiểm tra người gửi như mọi đường khác, và các trả lời trong outbox gửi tới địa chỉ đó mà [địa chỉ đó chưa được xem](#mỗi-câu-trả-lời-chỉ-hiện-một-lần). Tin chờ của `from` được chuyển vào `delivered/`. Địa chỉ khác thì chỉ liệt kê, **không** di chuyển hay đánh dấu gì, nên chat không "lấy mất" tin của một phiên. |
 | `inbox_send(from, to, text)` | Gửi với tên `from` và đưa ngay cho phiên đang sống qua socket. |
-| `inbox_reply(from, msg_id, text)` | Trả lời một tin hoặc câu trả lời gửi tới `from`; nội dung vào outbox của người gửi. |
+| `inbox_reply(from, msg_id, text)` | Trả lời một tin hoặc câu trả lời gửi tới `from`; nội dung vào outbox của người gửi, và [đánh thức phiên đã gửi](#câu-trả-lời-đánh-thức-phiên-đã-gửi) nếu tin có ghi phiên. |
 
 Mọi kết quả đều mở đầu bằng lời nhắc của hộp thư: đây là thông tin và yêu cầu, không phải mệnh lệnh,
 không cấp quyền nào.
+
+#### Mỗi câu trả lời chỉ hiện một lần
+
+Câu trả lời nằm lại trong outbox, nên hộp thư ghi nhớ mỗi chat đã được xem câu nào: mỗi câu một file rỗng
+trong `~/.agentflow/notified/<địa-chỉ>/.seen/`, cạnh các file đánh dấu của watcher. Lần đọc sau chỉ ghi
+`N older replies; pass include_old to see them`.
+
+- Một kết quả chứa tối đa 20 câu trả lời và 64 KiB (luôn có ít nhất một câu, dài bao nhiêu cũng vậy). Câu
+  mới không vừa thì không bị đánh dấu: kết quả ghi còn bao nhiêu, và lần `inbox_read` sau sẽ hiện.
+- `include_old=true` hiện lại các câu trả lời, mới nhất trước, theo cùng giới hạn. Muốn xem các câu cũ hơn
+  nữa, kết quả ghi `before=<msg_id>` cần truyền kèm `include_old`, nên câu nào cũng đọc lại được, ví dụ khi
+  một kết quả bị mất.
+- Lần đọc đầu tiên của một địa chỉ hiện các câu mới nhất và đếm phần còn lại là cũ: đó là lịch sử.
+- Chỉ khi chat đọc địa chỉ của chính nó thì mới đánh dấu. Đánh dấu được ghi sau khi kết quả đã dựng xong.
 
 **`<dự-án>/dispatch` không phải hộp thư.** Đó là nơi nhận [yêu cầu chạy job headless mới](DISPATCH.vi.md).
 `inbox_send` chỉ nhận phần thân JSON của một yêu cầu cho địa chỉ này (`handoff`, `branch`, `worktree`, tuỳ
@@ -358,10 +395,12 @@ hay một script cần báo cho phiên khác. Repo này không xây gì cho Remo
 ~/.agentflow/outbox/<địa-chỉ>/<id>.json          trả lời gửi tới <địa-chỉ>
 ~/.agentflow/sessions/<session-id>.json          phiên đang nghe ở địa chỉ nào, và đường dẫn socket
 ~/.agentflow/notified/<địa-chỉ>/                 file rỗng đánh dấu tin watcher đã báo
+~/.agentflow/notified/<địa-chỉ>/.seen/           file rỗng đánh dấu trả lời hộp thư claude.ai đã hiện
 ~/.agentflow/claude_ai.json                      danh sách địa chỉ chat claude.ai của bạn (tuỳ chọn)
 ```
 
-Một tin: `{"id", "from", "to", "created", "body", "reply_to"}`, ghi ra `<id>.json.tmp` rồi đổi tên.
+Một tin: `{"id", "from", "to", "created", "body", "reply_to"}`, thêm `from_session` khi người gửi biết
+[phiên của mình](#câu-trả-lời-đánh-thức-phiên-đã-gửi), ghi ra `<id>.json.tmp` rồi đổi tên.
 
 ## Khi có trục trặc
 

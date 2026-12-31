@@ -9,6 +9,8 @@ An address is 'project/role' (project = the git repository name, e.g. agentflow-
 Code session id. --from defaults to AGENTFLOW_FROM, then 'owner'. Messages land in AGENTFLOW_HOME
 (default ~/.agentflow). A message to an address a live session holds is also handed to it at once through
 its socket (agentflow/inbox_bridge.py); otherwise it waits.
+Run inside a Claude Code session, the message records that session, and a reply to it is also handed to that
+session, which wakes it (agentflow/inbox_wake.py).
 Stdlib only: any terminal, or the claude.ai session through its desktop link, can run it.
 """
 
@@ -21,7 +23,7 @@ from pathlib import Path
 from typing import IO
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from agentflow import inbox, inbox_bridge  # noqa: E402
+from agentflow import inbox, inbox_bridge, inbox_wake  # noqa: E402
 
 
 def push(address: str) -> None:
@@ -59,11 +61,15 @@ def main(argv: list[str] | None = None, stdin: IO[str] = sys.stdin) -> int:
         if not body.strip():
             print("agent_send: empty message", file=sys.stderr)
             return 2
+        session = inbox_wake.sender_session()
         if args.reply_to:
-            path = inbox.reply(args.to, body, sender=args.sender, reply_to=args.reply_to)
+            path, asked, woken = inbox_wake.reply(args.to, body, args.sender, args.reply_to, from_session=session)
             print(f"Replied: outbox/{args.to}/{path.name}")
+            note = inbox_wake.outcome(asked, woken)
+            if note:
+                print(note[0].upper() + note[1:])
         else:
-            path = inbox.send(args.to, body, sender=args.sender)
+            path = inbox.send(args.to, body, sender=args.sender, from_session=session)
             print(f"Sent: inbox/{args.to}/{path.name}  ({inbox.counts(args.to)['pending']} pending)")
             push(args.to)
     except ValueError as exc:
