@@ -30,7 +30,7 @@ def test_f4_is_off_without_a_policy(world, cli, capsys):
     msg_id = world.send()
     assert "F4 is off" in scan(cli, capsys)
     assert (world.home / "inbox/proj/dispatch" / f"{msg_id}.json").exists()  # left where it was
-    assert not (world.home / "dispatch-requests").exists()
+    assert not (world.private / "dispatch-requests").exists()
     assert "F4 is off" in decide(cli, capsys, "approve", msg_id, code=1)["reason"]
     assert world.calls() == []
 
@@ -94,7 +94,7 @@ def test_a_valid_request_waits_for_approval(world, cli, capsys):
         assert text in out
     assert world.state(msg_id) == "pending"
     assert inbox.counts("proj/dispatch") == {"pending": 0, "delivered": 1, "rejected": 0}
-    record = world.home / "dispatch-requests/pending" / f"{msg_id}.json"
+    record = world.private / "dispatch-requests/pending" / f"{msg_id}.json"
     assert stat.S_IMODE(record.stat().st_mode) == 0o600
     assert [(e["event"], e["id"], e["sender"]) for e in world.audit()] == [("requested", msg_id, "claude-ai")]
     assert world.calls() == [] and not (world.repo / ".worktrees/new").exists()
@@ -216,7 +216,7 @@ def test_a_message_id_that_is_not_a_file_name_is_rejected(world, cli, capsys, ba
     path.write_text(json.dumps({**json.loads(path.read_text()), "id": bad_id}))
     scan(cli, capsys)
     assert "bad message id" in world.reasons()
-    assert not list(world.home.rglob("evil*"))
+    assert not list(world.home.parent.rglob("evil*"))
 
 
 def test_an_odd_created_time_does_not_stop_the_scan(world, cli, capsys):

@@ -79,7 +79,8 @@ class World:
     repo: Path
     handoffs: Path
     handoff: Path
-    home: Path  # AGENTFLOW_HOME
+    home: Path  # AGENTFLOW_HOME: the inbox and the outbox
+    private: Path  # AGENTFLOW_PRIVATE_HOME: the policy and everything that decides a request
     fake: Path
 
     def policy(self, mode: int = 0o600, **override: Any) -> Path:
@@ -92,8 +93,8 @@ class World:
             "daily_cap": 10,
             **override,
         }
-        self.home.mkdir(mode=0o700, parents=True, exist_ok=True)
-        path = self.home / "dispatch-policy.json"
+        self.private.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = self.private / "dispatch-policy.json"
         path.write_text(json.dumps(data))
         path.chmod(mode)
         return path
@@ -114,7 +115,7 @@ class World:
         return [{**json.loads(m["body"]), "reply_to": m["reply_to"]} for m in inbox.read_outbox(to)]
 
     def audit(self) -> list[dict[str, Any]]:
-        path = self.home / "dispatch-requests" / "audit.jsonl"
+        path = self.private / "dispatch-requests" / "audit.jsonl"
         return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
     def reasons(self, address: str = "proj/dispatch") -> str:
@@ -122,7 +123,7 @@ class World:
         return "".join(p.read_text() for p in sorted(folder.glob("*.reason")))
 
     def state(self, request_id: str) -> str | None:
-        found = list((self.home / "dispatch-requests").glob(f"*/{request_id}.json"))
+        found = list((self.private / "dispatch-requests").glob(f"*/{request_id}.json"))
         return found[0].parent.name if found else None
 
 
@@ -130,6 +131,8 @@ def make_world(tmp_path: Path, monkeypatch: Any) -> World:
     (tmp_path / "user-home").mkdir()
     monkeypatch.setenv("HOME", str(tmp_path / "user-home"))
     monkeypatch.setenv("AGENTFLOW_HOME", str(tmp_path / "af"))
+    private = tmp_path / "Application Support" / "agentflow-private"  # with a space, as the macOS default has
+    monkeypatch.setenv("AGENTFLOW_PRIVATE_HOME", str(private))
     for name in ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "AGENTFLOW_FROM"):
         monkeypatch.delenv(name, raising=False)
     handoffs = tmp_path / "handoffs"
@@ -139,4 +142,4 @@ def make_world(tmp_path: Path, monkeypatch: Any) -> World:
     (tmp_path / "fake").mkdir()
     fake = tmp_path / "fake" / "dispatch.py"
     fake.write_text(FAKE_DISPATCH)
-    return World(make_repo(tmp_path), handoffs, handoff, tmp_path / "af", fake)
+    return World(make_repo(tmp_path), handoffs, handoff, tmp_path / "af", private, fake)

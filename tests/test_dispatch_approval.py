@@ -61,10 +61,10 @@ def test_approve_creates_the_worktree_and_calls_dispatch_with_nothing_extra(worl
     snapshot = Path(argv[0])
     assert argv[1:] == ["--cwd", str(worktree), "--detach"]
     assert snapshot.read_bytes() == world.handoff.read_bytes() and snapshot.name == world.handoff.name
-    assert snapshot.is_relative_to(world.home / "dispatch-requests")
+    assert snapshot.is_relative_to(world.private / "dispatch-requests")
 
     assert got["status"] == "started" and got["report_path"] == f"{snapshot}.report-1.json"
-    record = json.loads((world.home / "dispatch-requests/started" / f"{msg_id}.json").read_text())
+    record = json.loads((world.private / "dispatch-requests/started" / f"{msg_id}.json").read_text())
     assert record["report_path"] == got["report_path"]
     [reply] = world.replies()
     assert reply["reply_to"] == msg_id and reply["status"] == "started" and reply["report_path"] == got["report_path"]
@@ -116,7 +116,7 @@ def test_the_confirmation_shows_what_is_being_decided(world, cli, capsys, no_ven
 def test_a_record_that_changes_while_the_owner_reads_it_is_not_approved(world, cli, capsys, no_venv, monkeypatch):
     world.policy()
     msg_id = pending(world, cli, capsys)
-    path = world.home / "dispatch-requests/pending" / f"{msg_id}.json"
+    path = world.private / "dispatch-requests/pending" / f"{msg_id}.json"
     monkeypatch.setattr(sys, "stdin", Terminal())
 
     def confirm(record):
@@ -133,7 +133,7 @@ def test_the_audit_log_records_the_os_user_and_the_terminal_not_a_claimed_name(w
         monkeypatch.setenv(name, "somebody-claimed")
     world.policy()
     msg_id = pending(world, cli, capsys)
-    log = world.home / "dispatch-requests/audit.jsonl"
+    log = world.private / "dispatch-requests/audit.jsonl"
     before = log.read_bytes()
     report = decide(cli, capsys, "approve", msg_id)["report_path"]
     assert log.read_bytes().startswith(before) and stat.S_IMODE(log.stat().st_mode) == 0o600
@@ -246,7 +246,7 @@ def test_approval_checks_the_current_policy(world, cli, capsys, no_venv):
 def test_a_record_written_by_hand_is_still_checked(world, cli, capsys, no_venv):
     world.policy()
     msg_id = pending(world, cli, capsys)
-    path = world.home / "dispatch-requests/pending" / f"{msg_id}.json"
+    path = world.private / "dispatch-requests/pending" / f"{msg_id}.json"
     path.write_text(json.dumps({**json.loads(path.read_text()), "branch": "main"}))
     assert "branch" in decide(cli, capsys, "approve", msg_id, code=1)["reason"]
     assert world.calls() == []

@@ -10,7 +10,7 @@ import pytest
 from playwright.sync_api import expect
 from test_board import _shot, base, page  # noqa: F401 - pytest fixtures
 
-from agentflow import dispatch_policy, dispatch_requests, inbox
+from agentflow import dispatch_policy, dispatch_requests, dispatch_store, inbox
 
 pytestmark = pytest.mark.ui
 
@@ -48,5 +48,5 @@ def test_pending_requests_are_listed_without_any_button(page, tmp_path):  # noqa
         expect(section).to_contain_text("Yêu cầu dispatch")
     finally:
         policy.unlink(missing_ok=True)
-        shutil.rmtree(inbox.home() / "dispatch-requests", ignore_errors=True)
+        shutil.rmtree(dispatch_store.root(), ignore_errors=True)
         shutil.rmtree(inbox.home() / "inbox" / "acme-api" / "dispatch", ignore_errors=True)
