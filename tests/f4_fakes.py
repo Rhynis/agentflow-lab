@@ -1,11 +1,15 @@
 """A throwaway world for the dispatch-request tests (F4): temp HOME, origin, repo, policy and a fake dispatch.py."""
 
 import importlib.util
+import io
 import json
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from agentflow import inbox
 
@@ -49,6 +53,23 @@ def make_repo(tmp: Path) -> Path:
     git(other, "commit", "-q", "--allow-empty", "-m", "two")
     git(other, "push", "-q", "origin", "HEAD:main")
     return repo
+
+
+class Terminal(io.StringIO):
+    """Stands for the owner's terminal: stdin that says it is a TTY, with the lines typed into it."""
+
+    def isatty(self) -> bool:
+        return True
+
+
+def decide(cli: Any, capsys: Any, verb: str, msg_id: str, typed: str | None = None, code: int = 0, args: tuple = ()) -> Any:
+    """Run approve or deny as typed at a terminal (by default confirming with the id); return the printed result."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sys, "stdin", Terminal(f"{msg_id if typed is None else typed}\n"))
+        got = cli.main([verb, msg_id, *args])
+    out = capsys.readouterr()
+    assert got == code, out
+    return {**json.loads(out.out.strip().splitlines()[-1]), "prompt": out.err}
 
 
 @dataclass

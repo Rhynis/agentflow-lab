@@ -6,7 +6,7 @@ import os
 import stat
 
 import pytest
-from f4_fakes import load_cli, make_world
+from f4_fakes import decide, load_cli, make_world
 
 from agentflow import dispatch_policy, inbox
 
@@ -31,9 +31,7 @@ def test_f4_is_off_without_a_policy(world, cli, capsys):
     assert "F4 is off" in scan(cli, capsys)
     assert (world.home / "inbox/proj/dispatch" / f"{msg_id}.json").exists()  # left where it was
     assert not (world.home / "dispatch-requests").exists()
-    assert cli.main(["approve", msg_id]) == 1
-    assert "F4 is off" in capsys.readouterr().out
-    assert cli.main(["watch", "--once"]) == 0
+    assert "F4 is off" in decide(cli, capsys, "approve", msg_id, code=1)["reason"]
     assert world.calls() == []
 
 
@@ -70,7 +68,7 @@ def test_a_symlinked_or_foreign_policy_is_refused(world, monkeypatch, tmp_path):
         ({"branch_pattern": "("}, "branch_pattern"),
         ({"max_concurrent": 0}, "max_concurrent"),
         ({"daily_cap": True}, "daily_cap"),
-        ({"auto_approve": "yes"}, "auto_approve"),
+        ({"auto_approve": True}, "unknown key.*auto_approve"),
         ({"extra_allow": ["Bash"]}, "unknown key"),
     ],
 )
@@ -80,11 +78,11 @@ def test_a_bad_policy_turns_f4_off(world, override, why):
         dispatch_policy.load()
 
 
-def test_policy_defaults_keep_auto_approve_off(world):
+def test_policy_defaults(world):
     assert dispatch_policy.load() is None
     world.policy()
     policy = dispatch_policy.load()
-    assert policy and policy.auto_approve is False and policy.max_timeout_min == 90
+    assert policy and policy.max_timeout_min == 90 and not hasattr(policy, "auto_approve")
 
 
 def test_a_valid_request_waits_for_approval(world, cli, capsys):
@@ -138,6 +136,8 @@ def test_a_rejection_is_answered(world, cli, capsys):
     [
         ("please start a job", "not a JSON object"),
         ('["handoff"]', "not a JSON object"),
+        ("[" * 50_000, "not a JSON object"),
+        ('{"timeout_min": ' + "9" * 5_000 + "}", "not a JSON object"),
         ('{"handoff": "/x", "worktree": "w"}', "missing field(s): branch"),
     ],
 )
@@ -163,8 +163,7 @@ def test_a_body_that_is_not_a_request_is_rejected(world, cli, capsys, body, why)
         ({"timeout_min": "10"}, "timeout_min"),
         ({"timeout_min": True}, "timeout_min"),
         ({"timeout_min": 91}, "timeout_min"),
-        ({"sha256": "0" * 64}, "sha256 does not match"),
-        ({"sha256": 1}, "sha256 must be a string"),
+        ({"sha256": "0" * 64}, "unknown field(s): sha256"),
     ],
 )
 def test_each_bad_field_is_rejected(world, cli, capsys, override, why):

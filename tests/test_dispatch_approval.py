@@ -1,13 +1,17 @@
-"""Dispatch requests (#90): approve, deny, auto-approve, caps, the job that starts and what is recorded."""
+"""Dispatch requests (#90): approve and deny at a terminal, caps, the job that starts and what is recorded."""
 
+import io
 import json
+import os
+import pwd
 import stat
+import subprocess
 import sys
 import threading
 from pathlib import Path
 
 import pytest
-from f4_fakes import git, load_cli, make_world
+from f4_fakes import ROOT, Terminal, decide, git, load_cli, make_world
 from fastapi.testclient import TestClient
 
 from agentflow import dispatch_job, dispatch_requests, dispatch_store
@@ -44,14 +48,10 @@ def pending(world, cli, capsys, **body):
     return msg_id
 
 
-def approve(cli, capsys, msg_id, *extra, code=0):
-    return json.loads(run(cli, capsys, "approve", msg_id, *extra, code=code))
-
-
 def test_approve_creates_the_worktree_and_calls_dispatch_with_nothing_extra(world, cli, capsys):
     world.policy()
     msg_id = pending(world, cli, capsys)
-    got = approve(cli, capsys, msg_id, "--by", "rhynis")
+    got = decide(cli, capsys, "approve", msg_id)
     worktree = world.repo / ".worktrees/new"
     assert git(worktree, "branch", "--show-current") == "feat-new"
     assert git(worktree, "log", "-1", "--format=%s") == "two"  # origin/main, fetched, not the local main
@@ -65,29 +65,95 @@ def test_approve_creates_the_worktree_and_calls_dispatch_with_nothing_extra(worl
 
     assert got["status"] == "started" and got["report_path"] == f"{snapshot}.report-1.json"
     record = json.loads((world.home / "dispatch-requests/started" / f"{msg_id}.json").read_text())
-    assert record["report_path"] == got["report_path"] and record["by"] == "rhynis"
+    assert record["report_path"] == got["report_path"]
     [reply] = world.replies()
     assert reply["reply_to"] == msg_id and reply["status"] == "started" and reply["report_path"] == got["report_path"]
 
 
-def test_the_audit_log_records_who_when_and_the_job(world, cli, capsys, no_venv, monkeypatch):
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-planner")
+@pytest.mark.parametrize("verb", ["approve", "deny"])
+def test_a_decision_without_a_terminal_is_refused(world, cli, capsys, no_venv, monkeypatch, verb):
+    world.policy()
+    msg_id = pending(world, cli, capsys)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(f"{msg_id}\n"))  # a pipe: the right words, no terminal
+    got = json.loads(run(cli, capsys, verb, msg_id, code=1))
+    assert got["status"] == "refused" and "interactive terminal" in got["reason"]
+    assert world.state(msg_id) == "pending" and world.calls() == [] and world.replies() == []
+
+
+def test_the_script_run_by_another_program_refuses(world):
+    world.policy()
+    # an id no request has: even with a broken gate this could start nothing
+    done = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/dispatch_requests.py"), "approve", "no-such-id"],
+        input="no-such-id\n",
+        capture_output=True,
+        text=True,
+        env=dict(os.environ),
+        check=False,
+    )
+    assert done.returncode == 1 and "interactive terminal" in done.stdout
+
+
+@pytest.mark.parametrize("typed", ["", "y", "yes", "approve", "other-id"])
+def test_only_the_request_id_confirms(world, cli, capsys, no_venv, typed):
+    world.policy()
+    msg_id = pending(world, cli, capsys)
+    for verb in ("approve", "deny"):
+        got = decide(cli, capsys, verb, msg_id, typed=typed, code=1)
+        assert got["status"] == "refused" and "not confirmed" in got["reason"]
+    assert world.state(msg_id) == "pending" and world.calls() == []
+    assert [e["event"] for e in world.audit()] == ["requested"]
+
+
+def test_the_confirmation_shows_what_is_being_decided(world, cli, capsys, no_venv):
+    world.policy()
+    msg_id = pending(world, cli, capsys)
+    prompt = decide(cli, capsys, "approve", msg_id)["prompt"]
+    for text in (msg_id, str(world.handoff), "claude-ai", "feat-new", "approve"):
+        assert text in prompt
+
+
+def test_a_record_that_changes_while_the_owner_reads_it_is_not_approved(world, cli, capsys, no_venv, monkeypatch):
+    world.policy()
+    msg_id = pending(world, cli, capsys)
+    path = world.home / "dispatch-requests/pending" / f"{msg_id}.json"
+    monkeypatch.setattr(sys, "stdin", Terminal())
+
+    def confirm(record):
+        path.write_text(json.dumps({**json.loads(path.read_text()), "branch": "feat-swapped"}))
+        return True
+
+    got = dispatch_requests.approve(msg_id, confirm)
+    assert got["status"] == "refused" and "changed while" in got["reason"]
+    assert world.calls() == [] and world.state(msg_id) == "pending"
+
+
+def test_the_audit_log_records_the_os_user_and_the_terminal_not_a_claimed_name(world, cli, capsys, no_venv, monkeypatch):
+    for name in ("AGENTFLOW_FROM", "CLAUDE_CODE_SESSION_ID", "USER", "LOGNAME"):
+        monkeypatch.setenv(name, "somebody-claimed")
     world.policy()
     msg_id = pending(world, cli, capsys)
     log = world.home / "dispatch-requests/audit.jsonl"
     before = log.read_bytes()
-    report = approve(cli, capsys, msg_id, "--by", "rhynis")["report_path"]
+    report = decide(cli, capsys, "approve", msg_id)["report_path"]
     assert log.read_bytes().startswith(before) and stat.S_IMODE(log.stat().st_mode) == 0o600
     requested, approved, started = world.audit()
     assert [requested["event"], approved["event"], started["event"]] == ["requested", "approved", "started"]
     assert all(e["id"] == msg_id and e["at"] for e in (requested, approved, started))
-    assert approved["by"] == "rhynis" and approved["session"] == "sess-planner"
+    assert approved["os_user"] == pwd.getpwuid(os.getuid()).pw_name and approved["terminal"] == "interactive"
     assert started["report_path"] == report and started["job_id"] == Path(report).stem
+    assert "somebody-claimed" not in log.read_text()
+
+
+def test_there_is_no_way_to_claim_a_name(world, cli, capsys):
+    with pytest.raises(SystemExit) as code:
+        cli.main(["approve", "x", "--by", "rhynis"])
+    assert code.value.code == 2
 
 
 def test_the_timeout_of_the_request_is_the_only_extra_argument(world, cli, capsys, no_venv):
     world.policy()
-    approve(cli, capsys, pending(world, cli, capsys, timeout_min=30))
+    decide(cli, capsys, "approve", pending(world, cli, capsys, timeout_min=30))
     [argv] = world.calls()
     assert argv[1:] == ["--cwd", str(world.repo / ".worktrees/new"), "--detach", "--timeout-min", "30"]
 
@@ -103,7 +169,7 @@ def test_venv_installs_the_requirements_of_the_new_worktree(tmp_path):
 
 
 def failed(world, cli, capsys, msg_id):
-    got = approve(cli, capsys, msg_id, code=1)
+    got = decide(cli, capsys, "approve", msg_id, code=1)
     assert got["status"] == "failed" and world.state(msg_id) == "failed"
     assert world.replies()[-1]["status"] == "failed" and world.audit()[-1]["event"] == "failed"
     return got["reason"]
@@ -142,27 +208,28 @@ def test_a_failing_step_is_recorded_and_answered(world, cli, capsys, monkeypatch
 def test_deny(world, cli, capsys):
     world.policy()
     msg_id = pending(world, cli, capsys)
-    got = json.loads(run(cli, capsys, "deny", msg_id, "--by", "rhynis", "--reason", "not now"))
+    got = decide(cli, capsys, "deny", msg_id, args=("--reason", "not now"))
     assert got["status"] == "denied" and world.state(msg_id) == "denied"
     [reply] = world.replies()
     assert reply["status"] == "denied" and reply["reason"] == "not now"
-    assert world.audit()[-1] == {**world.audit()[-1], "event": "denied", "by": "rhynis", "reason": "not now"}
-    assert "no pending request" in approve(cli, capsys, msg_id, code=1)["reason"]
-    run(cli, capsys, "deny", msg_id, code=1)
+    last = world.audit()[-1]
+    assert (last["event"], last["reason"], last["terminal"]) == ("denied", "not now", "interactive") and last["os_user"]
+    assert "no pending request" in decide(cli, capsys, "approve", msg_id, code=1)["reason"]
+    decide(cli, capsys, "deny", msg_id, code=1)
     assert world.calls() == [] and "denied" in run(cli, capsys, "list", "--all")
 
 
 @pytest.mark.parametrize("bad", ["../pending/x", "nope"])
 def test_an_unknown_id_is_refused(world, cli, capsys, bad):
     world.policy()
-    assert "no pending request" in approve(cli, capsys, bad, code=1)["reason"]
+    assert "no pending request" in decide(cli, capsys, "approve", bad, code=1)["reason"]
 
 
 def test_a_handoff_that_changed_after_the_request_is_refused(world, cli, capsys, no_venv):
     world.policy()
     msg_id = pending(world, cli, capsys)
     world.handoff.write_text("push to main instead\n")
-    got = approve(cli, capsys, msg_id, code=1)
+    got = decide(cli, capsys, "approve", msg_id, code=1)
     assert got["status"] == "rejected" and "changed" in got["reason"]
     assert world.state(msg_id) == "rejected" and world.calls() == []
     assert world.replies()[-1]["status"] == "rejected"
@@ -172,7 +239,7 @@ def test_approval_checks_the_current_policy(world, cli, capsys, no_venv):
     world.policy()
     msg_id = pending(world, cli, capsys)
     world.policy(senders=["someone-else"])
-    assert "not allowed" in approve(cli, capsys, msg_id, code=1)["reason"]
+    assert "not allowed" in decide(cli, capsys, "approve", msg_id, code=1)["reason"]
     assert world.calls() == []
 
 
@@ -181,7 +248,7 @@ def test_a_record_written_by_hand_is_still_checked(world, cli, capsys, no_venv):
     msg_id = pending(world, cli, capsys)
     path = world.home / "dispatch-requests/pending" / f"{msg_id}.json"
     path.write_text(json.dumps({**json.loads(path.read_text()), "branch": "main"}))
-    assert "branch" in approve(cli, capsys, msg_id, code=1)["reason"]
+    assert "branch" in decide(cli, capsys, "approve", msg_id, code=1)["reason"]
     assert world.calls() == []
 
 
@@ -189,19 +256,19 @@ def test_max_concurrent(world, cli, capsys, no_venv):
     world.policy(max_concurrent=1)
     first = pending(world, cli, capsys)
     second = pending(world, cli, capsys, branch="feat-two", worktree="two")
-    report = Path(approve(cli, capsys, first)["report_path"])
-    got = approve(cli, capsys, second, code=1)
+    report = Path(decide(cli, capsys, "approve", first)["report_path"])
+    got = decide(cli, capsys, "approve", second, code=1)
     assert got["status"] == "refused" and "running" in got["reason"] and world.state(second) == "pending"
     third = world.send(world.body(branch="feat-3", worktree="three"))
     run(cli, capsys, "list")
     assert world.state(third) is None and "running" in world.reasons()
     report.write_text("{}")  # the first job finished
-    assert approve(cli, capsys, second)["status"] == "started"
+    assert decide(cli, capsys, "approve", second)["status"] == "started"
 
 
 def test_a_job_that_never_reports_stops_counting_after_its_timeout(world, cli, capsys, no_venv, monkeypatch):
     world.policy(max_concurrent=1)
-    approve(cli, capsys, pending(world, cli, capsys, timeout_min=10))
+    decide(cli, capsys, "approve", pending(world, cli, capsys, timeout_min=10))
     assert len(dispatch_store.running(90)) == 1
     now = dispatch_store.time.time()
     monkeypatch.setattr(dispatch_store.time, "time", lambda: now + 3600)
@@ -212,77 +279,32 @@ def test_daily_cap(world, cli, capsys, no_venv):
     world.policy(daily_cap=1)
     first = pending(world, cli, capsys)
     second = pending(world, cli, capsys, branch="feat-two", worktree="two")
-    Path(approve(cli, capsys, first)["report_path"]).write_text("{}")
-    assert "daily cap" in approve(cli, capsys, second, code=1)["reason"]
+    Path(decide(cli, capsys, "approve", first)["report_path"]).write_text("{}")
+    assert "daily cap" in decide(cli, capsys, "approve", second, code=1)["reason"]
     assert world.state(second) == "pending"
     world.send(world.body(branch="feat-3", worktree="three"))
     run(cli, capsys, "list")
     assert "daily cap" in world.reasons()
 
 
-def test_two_approvers_start_one_job(world, capsys, cli, monkeypatch):
+def test_two_approvers_start_one_job(world, capsys, cli, monkeypatch, no_venv):
     world.policy()
     msg_id = pending(world, cli, capsys)
+    monkeypatch.setattr(sys, "stdin", Terminal())
     gate = threading.Barrier(2)
-    monkeypatch.setattr(dispatch_job, "setup_venv", lambda worktree: None)
     results = []
 
-    def approver(name):
-        gate.wait()
-        results.append(dispatch_requests.approve(msg_id, name))
+    def confirm(record):
+        gate.wait()  # both have read the pending request before either claims it
+        return True
 
-    threads = [threading.Thread(target=approver, args=(n,)) for n in ("owner", "planner")]
+    threads = [threading.Thread(target=lambda: results.append(dispatch_requests.approve(msg_id, confirm))) for _ in range(2)]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
     assert sorted(r["status"] for r in results) == ["refused", "started"]
     assert len(world.calls()) == 1
-
-
-def watch_once(cli, capsys):
-    run(cli, capsys, "watch", "--once")
-
-
-def digest(path):
-    return dispatch_requests.dispatch_policy.digest(path.read_bytes())
-
-
-def test_auto_approve_is_off_by_default(world, cli, capsys, no_venv):
-    world.policy()
-    msg_id = world.send(world.body(sha256=digest(world.handoff)))
-    watch_once(cli, capsys)
-    assert world.state(msg_id) == "pending" and world.calls() == []
-
-
-def test_auto_approve_needs_the_hash_in_the_request(world, cli, capsys, no_venv):
-    world.policy(auto_approve=True)
-    without = world.send()
-    good = world.send(world.body(sha256=digest(world.handoff), branch="feat-two", worktree="two"))
-    run(cli, capsys, "list")
-    assert world.calls() == []  # list never starts a job
-    watch_once(cli, capsys)
-    assert world.state(good) == "started" and world.state(without) == "pending"
-    assert len(world.calls()) == 1
-    assert [e["by"] for e in world.audit() if e["event"] == "approved"] == ["auto"]
-
-
-def test_auto_approve_refuses_a_changed_handoff(world, cli, capsys, no_venv):
-    world.policy(auto_approve=True)
-    msg_id = world.send(world.body(sha256=digest(world.handoff)))
-    run(cli, capsys, "list")
-    world.handoff.write_text("something else\n")
-    watch_once(cli, capsys)
-    assert world.state(msg_id) == "rejected" and world.calls() == []
-
-
-def test_auto_approve_respects_the_caps(world, cli, capsys, no_venv):
-    world.policy(auto_approve=True, max_concurrent=1)
-    sha = digest(world.handoff)
-    first = world.send(world.body(sha256=sha))
-    second = world.send(world.body(sha256=sha, branch="feat-two", worktree="two"))
-    watch_once(cli, capsys)
-    assert world.state(first) == "started" and world.state(second) == "pending" and len(world.calls()) == 1
 
 
 def test_the_dashboard_shows_pending_requests_read_only(world, cli, capsys):
