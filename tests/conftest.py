@@ -19,6 +19,7 @@ os.environ["CLAUDE_PROJECTS_DIR"] = str(_tmp / "claude")
 os.environ["CODEX_SESSIONS_DIR"] = str(_tmp / "codex")
 os.environ["AGENTFLOW_SIM_DIR"] = str(_tmp / "sim")
 os.environ["AGENTFLOW_HOME"] = str(_tmp / "agentflow-home")  # agent inbox and history archive: never ~/.agentflow
+os.environ["AGENTFLOW_PRIVATE_HOME"] = str(_tmp / "agentflow-private")  # dispatch requests: never the owner's policy
 os.environ["CLAUDE_SETTINGS_FILE"] = str(_tmp / "claude-settings.json")  # retention note: never ~/.claude/settings.json
 os.environ["AGENTFLOW_MANAGED_SETTINGS_DIR"] = str(_tmp / "managed")  # nor this machine's managed settings
 for k in (

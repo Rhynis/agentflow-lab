@@ -31,5 +31,5 @@ setInterval(()=>{ $("#clock").textContent=new Date().toTimeString().slice(0,8); 
 (async () => {
   drawRegions(); makeLab();
   const f=await (await fetch("/api/flow")).json(); FLOW={flow:f.flow,choices:f.choices,def:f.default}; drawFlow();
-  applyLang(); applyView(); connect(); loadRetention(); setTimeout(fit,300);
+  applyLang(); applyView(); connect(); loadRetention(); loadRequests(); setTimeout(fit,300);
 })();

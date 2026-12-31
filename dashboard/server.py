@@ -29,8 +29,8 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from agentflow import dispatch_requests, history, pricing, trace
 from agentflow import flow as flowcfg
-from agentflow import history, pricing, trace
 
 from .bus import EventBus
 from .presets import PRESETS, ROLE_KEYS
@@ -296,6 +296,12 @@ def dispatch(body: DispatchEvent) -> dict[str, Any]:
     parent = watcher.link_dispatch(body.parent_cwd, body.child_session_id, body.label)
     bus.publish({"source": "server", "kind": "dispatch", **body.model_dump(), "parent_session_id": parent})
     return {"ok": True, "parent_session_id": parent}
+
+
+@app.get("/api/dispatch-requests")
+def dispatch_request_list() -> dict[str, Any]:
+    """Pending requests for new headless jobs, read only: approving is scripts/dispatch_requests.py."""
+    return dispatch_requests.overview()
 
 
 @app.get("/")
