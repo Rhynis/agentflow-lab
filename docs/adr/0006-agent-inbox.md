@@ -1,7 +1,8 @@
-# 6. Agent inbox: a channel in the terminal, a hook in VS Code until verified
+# 6. Agent inbox: a channel in the terminal, a hook in VS Code
 
-- Status: proposed (terminal channel and VS Code panel hook verified on the owner's Mac on
-  2026-12-22; live push in the panel, step 5 below, is untried)
+- Status: accepted (2026-12-31): the hook is the VS Code path, and live delivery needs a terminal
+  session. Terminal channel and VS Code panel hook verified on the owner's Mac on 2026-12-22; live
+  push in the panel (step 5 below) is not pursued. Revisit if channels support reaches the extension.
 - Date: 2026-12-17
 
 ## Context
@@ -59,7 +60,7 @@ What the Claude Code docs say (read 2026-12-17: `channels.md`, `channels-referen
   covers the rest of session startup, and the timeout keeps delivery going if a client never lists
   tools. This is a heuristic, not a documented readiness signal: the Mac re-run (start a session
   with one message already pending) passed once, on 68e76df (below).
-- **VS Code = hook fallback until verified.** `python scripts/install_hooks.py --inbox` adds a
+- **VS Code panel = hook.** `python scripts/install_hooks.py --inbox` adds a
   `UserPromptSubmit` hook (messages arrive with the owner's next prompt) and a `Stop` hook that
   blocks the stop once when a message is pending (messages that arrived during a turn are handled
   before the session goes idle). Both run `scripts/inbox_hook.py`.
@@ -93,14 +94,14 @@ The comment gives a Claude Code version for the startup gate only. Its round-tri
 results match those of the 09505c8 run above (2.1.158), and it does not say they were repeated
 on 68e76df.
 
-**Step 5 (live push in the VS Code panel) is still untried**, so whether the extension can load a
-development channel is unknown. No result is recorded for step 4 (VS Code integrated terminal),
-or for delivery by the `Stop` hook at the end of a turn.
+**Step 5 (live push in the VS Code panel) was not run on this Mac** and is not pursued (see
+[below](#step-5-not-pursued-2026-12-31)). No result is recorded for step 4 (VS Code integrated
+terminal), or for delivery by the `Stop` hook at the end of a turn.
 
 The implementer of #37 ran none of these steps: it worked in a Linux container where `claude`
 (2.1.348) could not reach `platform.claude.com` ("Unable to connect to Anthropic services ...
-ERR_PROXY_TUNNEL"), and there is no VS Code there. The steps it wrote for the Mac, in order (when
-step 5 is run, paste its output here and change the Status):
+ERR_PROXY_TUNNEL"), and there is no VS Code there. The steps it wrote for the Mac, in order, kept
+as written (step 5 was later dropped):
 
 1. Register once: `claude mcp add --scope user agentflow-inbox -- python3 ~/Projects/agentflow-lab/agentflow/inbox_channel.py`
 2. Terminal: `cd ~/Projects/agentflow-lab && AGENTFLOW_ROLE=planner claude --dangerously-load-development-channels server:agentflow-inbox`.
@@ -127,13 +128,40 @@ step 5 is run, paste its output here and change the Status):
 7. Dormancy: in a panel session without the flag, `ls ~/.agentflow/inbox/agentflow-lab/<role>/`
    must still show the message until the hook delivers it (the channel server left it alone).
 
-If step 5 shows the extension loads the channel, VS Code gets live push too and the hook stays
-an optional extra; otherwise the hook is the VS Code path and the guide says so.
+## Step 5: not pursued (2026-12-31)
+The `claudeCode.claudeProcessWrapper` route is not tried. **It was not run on this Mac**: the reasons
+come from public reports and docs read on 2026-12-31
+([issue #39](https://github.com/Rhynis/agentflow-lab/issues/39)) and from our own code.
+
+- [anthropics/claude-code#79311](https://github.com/anthropics/claude-code/issues/79311) (VS Code
+  extension 2.1.215, Windows): a wrapper put the flag on the panel's `claude` process. The channel
+  server consumed the message and emitted the notification, but nothing appeared in the panel and
+  the agent did not respond. Closed as not planned (by a bot, for inactivity).
+- [anthropics/claude-code#90048](https://github.com/anthropics/claude-code/issues/90048) (Claude
+  Code and extension 2.1.247, macOS): the flag reached the process and the MCP server connected,
+  but inbound notifications never surfaced. The author gives as the likely cause that registration
+  needs a full-screen confirmation dialog, which `--output-format stream-json` has nowhere to draw.
+  Closed as not planned (by a bot, for inactivity).
+- [Channels reference](https://code.claude.com/docs/en/channels-reference): "Run the development
+  flag in an interactive session, where Claude Code can show the confirmation prompt. If you pass
+  it in non-interactive mode with `-p` or through the Agent SDK, Claude Code ignores the flag and
+  the channel doesn't register." It also describes the "Development channels warning" dialog at
+  startup. Neither it nor the [channels page](https://code.claude.com/docs/en/channels) mentions
+  VS Code or `claudeProcessWrapper`, so applying this to the panel is our inference.
+- Our own risk, from reading the code (not run): `inbox_channel.py` claims messages when the
+  arguments of its parent `claude` process carry `server:agentflow-inbox` on a channels flag. A
+  wrapper puts it there, so the server would move to `delivered/` a message that the panel never
+  shows, and the hook would no longer find it pending.
+- A third-party project claims that a wrapper bridge works in VS Code. That is unverified, and it
+  contradicts #90048.
+
+The hook is therefore the VS Code path, and live delivery needs a terminal session. Revisit if
+channels support reaches the extension.
 
 ## Consequences
 - In a terminal opted in with the flag, a message arrives at once (or at the next turn if busy).
-  In VS Code (until step 5 says otherwise) it arrives with the next prompt or at the end of the
-  current turn; an idle panel is not woken.
+  In the VS Code panel it arrives with the next prompt or at the end of the current turn; an idle
+  panel is not woken.
 - `claude -p` runs (dispatch) never receive inbox messages; dispatch already passes the hand-off.
 - The project part of an address is the **checkout folder name**, not the GitHub repository name
   (Qiki, `Rhynis/Qiki`, lives in `~/Projects/Gasbot`, so its planner is `Gasbot/planner`),

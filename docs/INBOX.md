@@ -17,9 +17,13 @@ network port.
 | claude.ai session | sends and reads replies through files | `scripts/agent_send.py` |
 
 The hook path in the VS Code panel was verified on the owner's Mac (2026-12-22): a pending message
-arrived with the next prompt. Whether the VS Code extension can load a development channel is
-**not documented and not yet verified**; [ADR 6](adr/0006-agent-inbox.md) has it as step 5. Until
-then the hook is the VS Code path. An idle VS Code panel is not woken by a message.
+arrived with the next prompt. The panel stays on the hook, and **live delivery needs a terminal
+session**. Do not force the development-channel flag onto the panel with
+`claudeCode.claudeProcessWrapper`: public reports say the panel then shows nothing, while by our
+code the channel server would still move the message to `delivered/`. This was not run on the
+owner's Mac; the sources and reasons are in
+[ADR 6](adr/0006-agent-inbox.md#step-5-not-pursued-2026-12-31). An idle VS Code panel is not woken
+by a message.
 
 ## Addresses
 
