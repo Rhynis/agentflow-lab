@@ -9,10 +9,14 @@ network port.
 
 ## Delivery order
 
-1. **Socket.** If a live session holds the address, the message is written to that session's
+1. **Socket.** If one live session holds the address, the message is written to that session's
    messaging socket ([below](#socket-delivery)). No channel flag is needed.
-2. **Hook (fallback).** Otherwise it stays pending, and the hook hands it to the next session at
-   that address, with its next prompt or at the end of its turn.
+2. **Hook (fallback).** Otherwise, also when [several sessions share the address](#addresses), it
+   stays pending, and the hook hands it to the next session at that address, with its next prompt or
+   at the end of its turn.
+
+A headless (`claude -p`) session never gets mail for a role address other than a
+[job role](#addresses), by either path. Its session id always works.
 
 The channel (`agentflow/inbox_channel.py`) still works in a terminal started with its flag, but live
 delivery no longer needs it. Whichever reader claims a message first delivers it.
@@ -64,11 +68,13 @@ python3 scripts/inbox_bridge.py --watch   # optional; Ctrl-C stops it
 python3 scripts/inbox_bridge.py           # one pass now
 ```
 
-**Which session gets it.** Sessions that ended are left out. Among the others at the address, the one
-whose card was updated most recently wins: it is the last one that did something. A session quiet for
-more than 12 hours ("stale" on the dashboard) still counts while its socket is live. If that socket
-fails a check or nobody listens on it, the next card is tried, and the reason is logged. A socket
-recorded by several cards belongs to the most recently updated one.
+**Which session gets it.** Sessions that ended are left out, and so are headless sessions for a role
+address that is not a [job role](#addresses). A session counts as live when its socket passes the
+checks below and accepts a connection; one quiet for more than 12 hours ("stale" on the dashboard)
+still counts. A socket that fails is skipped and the reason is logged. A socket recorded by several
+cards belongs to the most recently updated one. **With one live session at the address, it gets the
+message. With several, the bridge does not guess:** the message stays pending for the hook, and the
+log names the sessions. A session without a socket is not counted here.
 
 **Checks before writing.** The path is `<base>/cc-socks[-<uid>]/<pid>.sock`, where `<base>` is
 `/tmp`, `/private/tmp`, `/run/user/<uid>`, or the `CLAUDE_CODE_TMPDIR` or `XDG_RUNTIME_DIR` that the
@@ -94,10 +100,22 @@ comes.
 Addresses are **case-sensitive**: `gasbot/planner` is a different inbox from `Gasbot/planner`, and
 a message sent there waits forever. The dashboard shows the exact address of each session.
 
-**Several sessions can share one address.** Every implementer in a repository is
-`<project>/implementer` unless its role is set, so two implementers in the same repo listen on the
-same inbox. The first session to claim a message gets it and no other session sees it. To reach one
-specific session, send to its session id (shown in the dashboard), or give each session its own role.
+**Several sessions can share one address.** Every session in a repository is `<project>/implementer`
+unless its role is set: a VS Code panel without `AGENTFLOW_ROLE`, a spare tab, a second
+implementer. The bridge then delivers nothing by itself, and the hook gives each message to whichever
+of them prompts or finishes a turn first. To reach one session, **send to its session id** (shown in
+the dashboard), or **give each interactive session its own role** with `AGENTFLOW_ROLE`
+([how](#set-up)). `python3 scripts/agent_sessions.py --open` marks such addresses `(shared)`.
+
+**Jobs have their own role.** `scripts/dispatch.py` starts each job with
+`AGENTFLOW_ROLE=job-<hand-off name>`, so the job that follows `handoff-89.txt` in this repository is
+`agentflow-lab/job-handoff-89`, and `handoff-89-fix.txt` gives `agentflow-lab/job-handoff-89-fix`.
+Characters that are not safe in a folder name become `-`. The job's report records the role.
+
+**Headless sessions.** `dispatch.py` also sets `AGENTFLOW_HEADLESS=1`, which the card records. A
+`claude -p` session you start by hand has no such flag; it is recognised by the `entrypoint` in its
+transcript (surface `sdk`, which covers Agent SDK sessions too). Until the transcript has a row, such
+a session still looks interactive: its first prompt can be given role mail by the hook.
 
 The dashboard's session list shows each session's address and its pending, delivered and
 rejected counts (never message bodies).

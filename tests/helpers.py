@@ -6,6 +6,9 @@ from pathlib import Path
 FAKE_CLAUDE = """#!/usr/bin/env python3
 import json, os, sys, uuid
 a = sys.argv[1:]
+if os.environ.get("FAKE_CLAUDE_ENV_FILE"):  # only these two names: an environment can hold tokens
+    with open(os.environ["FAKE_CLAUDE_ENV_FILE"], "w") as f:
+        json.dump({k: os.environ.get(k) for k in ("AGENTFLOW_ROLE", "AGENTFLOW_HEADLESS")}, f)
 mode = os.environ.get("FAKE_CLAUDE_MODE", "ok")
 sid = a[a.index("--resume") + 1] if "--resume" in a else str(uuid.uuid4())
 if "stream-json" in a:

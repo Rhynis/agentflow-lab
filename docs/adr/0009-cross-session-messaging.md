@@ -141,6 +141,19 @@ Neither option was measured.
   The hook fallback covers a failed write, not a line that is accepted and then ignored.
 - Addresses, the queue, the outbox and `agent_send.py` do not change.
 
+### Shared role addresses (resolved, [#92](https://github.com/Rhynis/agentflow-lab/issues/92))
+This ADR left open which session gets a message when several share a `project/role` address; the F1
+bridge picked the most recently updated one. On 2026-12-31 four open sessions shared
+`agentflow-lab/implementer`, two of them headless jobs (reported in #92). Decided there:
+
+- `dispatch.py` gives each job its own role, `job-<hand-off name>`, and marks it headless.
+- A headless session gets mail for no other role address, from the bridge or the hook.
+- With several live sessions at a role address the bridge delivers nothing and logs it; the message
+  waits for the hook. A session id address is unaffected.
+
+Addressing is in [INBOX.md](../INBOX.md#addresses). The "Addressing" row above and the Consequences
+line "addresses … do not change" describe the state before this.
+
 ### Follow-up issues
 - **F1**: [#85](https://github.com/Rhynis/agentflow-lab/issues/85), open.
 - **F2**: none; a setting for the owner to change.

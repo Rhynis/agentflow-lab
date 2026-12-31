@@ -37,6 +37,11 @@ id8  surface  project/role  model  effort  mode  ctx%  last-active  open|stale|e
 chế độ quyền, % ngữ cảnh, phiên bản, đang mở/im lặng/đã đóng) và trong khung theo dõi (chế độ quyền,
 vai / địa chỉ hộp thư, ngữ cảnh trên cửa sổ, phiên bản Claude Code, trạng thái và lần hoạt động cuối).
 
+**Địa chỉ dùng chung.** `agent_sessions.py` ghi `dự-án/vai-trò (shared)` khi nhiều phiên đang sống cùng
+nhận tin ở một địa chỉ, và `"shared_address": true` trong `--json`: hãy gửi tới session id
+([INBOX.vi.md](INBOX.vi.md#địa-chỉ)). Đang sống nghĩa là socket qua được các kiểm tra của bridge; phiên
+không có socket, hoặc được đọc trên máy không có thư mục socket của nó, được tính khi card còn `open`.
+
 **Trạng thái.** `ended`: thẻ đã nhận `SessionEnd`. `stale`: chưa kết thúc nhưng 12 giờ không được cập
 nhật (`STALE_AFTER_S` trong `agentflow/session_card.py`); nhiều khả năng phiên đã đóng mà không có
 `SessionEnd`, hoặc là thẻ cũ chỉ do hộp thư ghi. `open`: các trường hợp còn lại. `--open` chỉ liệt kê
@@ -148,6 +153,7 @@ mang nó; trường bị thiếu không bao giờ xoá giá trị thẻ đã bi�
 | `context_window_size` | hook input `context_window.context_window_size` | `PreToolUse`, `Stop` (v2.1.345+) |
 | `context_used_pct` | `message.usage` của câu trả lời assistant cuối (nhánh chính) trong transcript (input + cache creation + cache read) ÷ cửa sổ | mỗi `Stop` |
 | `surface` | `entrypoint` trong transcript: `claude-vscode` → `vscode`, `cli` → `cli`, `sdk-*` → `sdk` | `SessionStart`, `UserPromptSubmit` khi chưa biết; `Stop` |
+| `headless` | `$AGENTFLOW_HEADLESS`, do `scripts/dispatch.py` đặt cho job của nó; `SessionStart` không có biến này thì xoá ([INBOX.vi.md](INBOX.vi.md#địa-chỉ)) | mọi sự kiện |
 | `claude_code_version` | `version` trong transcript | như `surface` |
 | `branch` | git ở `cwd` hiện tại khi nó đổi (giữ nguyên nếu thư mục đó không phải repo); `gitBranch` trong transcript ở `Stop` | |
 | `project_dir` | thư mục phiên được mở: `$CLAUDE_PROJECT_DIR` (docs: "thư mục phiên bắt đầu", có cho command hook, không đổi khi `cd`), không có thì giá trị đã lưu, rồi `cwd` đầu tiên trong transcript, cuối cùng là `cwd` | mọi event |

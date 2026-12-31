@@ -17,6 +17,11 @@ All notable changes to this project are documented here. The format follows
   whitespace rule. See docs/DISPATCH.md.
 
 ### Fixed
+- Messages for a shared role address could reach the wrong session (#92). `scripts/dispatch.py` gives each
+  job the role `job-<hand-off name>` and marks it headless; a headless session gets no mail for any other
+  role address, from the bridge or the hook; when several live sessions share a role address the bridge
+  delivers nothing, logs it and leaves the message to the hook. `scripts/agent_sessions.py` marks such
+  addresses `(shared)`. Session ids work as before. docs/INBOX.md.
 - Counting in the history (#69): tool calls and tool errors copied into a resumed session count once
   (by `tool_use` id), as tokens do. The dashboard and `scripts/agent_cost.py` give a copied message to
   the same session, the one whose transcript starts earliest. A live session's totals include

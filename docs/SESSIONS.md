@@ -37,6 +37,11 @@ id8  surface  project/role  model  effort  mode  ctx%  last-active  open|stale|e
 list (effort, mode, context %, version, open/stale/ended) and in the follow pane (permission mode,
 role / inbox address, context of window, Claude Code version, state and last active).
 
+**Shared addresses.** `agent_sessions.py` writes `project/role (shared)` when several live sessions take
+mail at one address, and `"shared_address": true` in `--json`: send to a session id instead
+([INBOX.md](INBOX.md#addresses)). Live means the socket passes the bridge's checks; a session with no
+socket, or read on a machine without its socket folder, counts while its card is `open`.
+
 **State.** `ended`: the card got `SessionEnd`. `stale`: not ended, but no update for 12 hours
 (`STALE_AFTER_S` in `agentflow/session_card.py`); the session most likely closed without
 `SessionEnd`, or is an old inbox-only card. `open`: everything else. `--open` lists only `open`.
@@ -148,6 +153,7 @@ event carries it; a missing field never erases what the card already knows.
 | `context_window_size` | hook input `context_window.context_window_size` | `PreToolUse`, `Stop` (v2.1.345+) |
 | `context_used_pct` | last main-chain assistant `message.usage` in the transcript (input + cache creation + cache read) ÷ window | every `Stop` |
 | `surface` | transcript `entrypoint`: `claude-vscode` → `vscode`, `cli` → `cli`, `sdk-*` → `sdk` | `SessionStart`, `UserPromptSubmit` while unknown; `Stop` |
+| `headless` | `$AGENTFLOW_HEADLESS`, set by `scripts/dispatch.py` for its jobs; a `SessionStart` without it clears it ([INBOX.md](INBOX.md#addresses)) | every event |
 | `claude_code_version` | transcript `version` | as `surface` |
 | `branch` | git in the current `cwd` when it changes (kept when that folder is not a repo); transcript `gitBranch` on `Stop` | |
 | `project_dir` | the folder the session started in: `$CLAUDE_PROJECT_DIR` (docs: "the directory the session started in", set for command hooks, unchanged by `cd`), else the stored value, else the first `cwd` in the transcript, else `cwd` | every event |
