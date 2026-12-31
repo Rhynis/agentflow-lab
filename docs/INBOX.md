@@ -243,15 +243,37 @@ python3 scripts/inbox_bridge.py --watch --no-notify
 Each message is announced once, also after a restart (markers in `~/.agentflow/notified/`). On the
 first run, what is already delivered or in the outbox is not announced; pending messages are.
 
-**It can be silent.** The permission to notify belongs to the process that runs `osascript`,
-processes started in the background (launchd) may show nothing
-([discussion](https://forum.latenightsw.com/t/trying-to-use-terminal-for-display-notification/5068)),
-and a Focus mode can filter it. `osascript` does not report this. So run the watcher in a terminal,
-send yourself a test, and if nothing appears look at System Settings → Notifications and Focus:
+**One-time setup, or nothing may appear.** macOS is reported to file `osascript` notifications under
+**Script Editor**. Until Script Editor may notify, they are dropped, `osascript` still exits 0, and
+Script Editor is not listed in System Settings → Notifications until it has posted one itself
+([keel#489](https://github.com/rockerlabs/keel/pull/489),
+[beeep#67](https://github.com/gen2brain/beeep/issues/67)). Seen on the owner's Mac (2026-12-31): exit
+0, nothing shown, no Script Editor entry.
+
+1. Open Script Editor (`/Applications/Utilities/`).
+2. Paste `display notification "test" with title "Agent inbox"` and press Run.
+3. Allow the notification when macOS asks.
+4. In System Settings → Notifications → Script Editor, turn on **Banners**.
+
+`--desktop-mcp` prints these steps after installing; it never runs `osascript`. Whether they make the
+banner appear on the owner's Mac is **not measured** yet.
+
+**Clicking such a notification opens Script Editor**, not Claude Desktop
+([report](https://github.com/GooDAnDReaDY/dsh-plugin-notify/issues/8);
+[Apple's guide](https://developer.apple.com/library/archive/documentation/LanguagesUtilities/Conceptual/MacAutomationScriptingGuide/DisplayNotifications.html)
+says the same of the Show button of an alert). Close it; the message is read with `inbox_read` as usual.
+
+**Then check it**, with the watcher running:
 
 ```bash
 python3 scripts/agent_send.py --to claude-ai --from agentflow-lab/planner "notification test"
 ```
+
+If nothing appears, `osascript` will not tell you. Check that no **Focus** mode is filtering it, then the
+Script Editor entry above, then your terminal app's entry
+([one report](https://github.com/gsd-build/gsd-2/issues/2632) says the calling terminal needs the
+permission). A watcher started in the background (launchd) may show nothing
+([discussion](https://forum.latenightsw.com/t/trying-to-use-terminal-for-display-notification/5068)).
 
 Why not the dashboard's browser notification: it needs the dashboard server running, an open tab and
 your opt-in; the watcher already sees every message.

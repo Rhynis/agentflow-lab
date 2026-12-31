@@ -63,6 +63,12 @@ DESKTOP_NAME = "agentflow-mailbox"
 DESKTOP_SERVER = Path(__file__).resolve().parent.parent / "agentflow" / "desktop_inbox_mcp.py"
 DESKTOP_CONFIG = "Library/Application Support/Claude/claude_desktop_config.json"  # under the home folder
 DESKTOP_LOGS = "~/Library/Logs/Claude/mcp*.log"
+NOTIFY_STEP = """
+One-time step for the mail notifications (this installer does not run osascript):
+  1. Open Script Editor, paste this and press Run:  display notification "test" with title "Agent inbox"
+  2. Allow it, then in System Settings > Notifications > Script Editor turn on Banners.
+  3. Check that no Focus mode is hiding notifications.
+Clicking such a notification opens Script Editor. Details: docs/INBOX.md"""
 
 MARK = "agentflow-dashboard"
 INBOX_MARK = "agentflow-inbox"
@@ -256,7 +262,10 @@ def desktop(args: argparse.Namespace) -> int:
         print(f"Warning: {python} is in a virtual environment; if that is deleted the server stops. See --python.")
     if ".worktrees" in DESKTOP_SERVER.parts:
         print(f"Warning: {DESKTOP_SERVER} is in a worktree; install again from the main checkout before it is removed.")
-    return change_desktop(path, config, desktop_entry(python), args.dry_run)
+    status = change_desktop(path, config, desktop_entry(python), args.dry_run)
+    if status == 0 and not args.dry_run:
+        print(NOTIFY_STEP)
+    return status
 
 
 def parse(argv: list[str] | None) -> argparse.Namespace:

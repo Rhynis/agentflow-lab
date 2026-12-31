@@ -239,15 +239,38 @@ python3 scripts/inbox_bridge.py --watch --no-notify
 Mỗi tin chỉ báo một lần, kể cả sau khi khởi động lại (đánh dấu trong `~/.agentflow/notified/`). Ở lần
 chạy đầu, tin đã giao hoặc đã nằm trong outbox không được báo; tin đang chờ thì có.
 
-**Có thể không hiện gì.** Quyền thông báo thuộc về tiến trình chạy `osascript`, tiến trình chạy nền
-(launchd) có thể không hiện gì
-([thảo luận](https://forum.latenightsw.com/t/trying-to-use-terminal-for-display-notification/5068)), và
-chế độ Focus có thể lọc mất. `osascript` không báo điều đó. Hãy chạy watcher trong terminal, gửi thử một
-tin, nếu không thấy gì thì xem System Settings → Notifications và Focus:
+**Thiết lập một lần, nếu không có thể chẳng hiện gì.** Theo các báo cáo, macOS tính thông báo của
+`osascript` cho **Script Editor**. Khi Script Editor chưa được phép thông báo thì thông báo bị bỏ,
+`osascript` vẫn trả exit 0, và Script Editor không xuất hiện trong System Settings → Notifications cho tới
+khi chính nó đã đăng một thông báo ([keel#489](https://github.com/rockerlabs/keel/pull/489),
+[beeep#67](https://github.com/gen2brain/beeep/issues/67)). Đã gặp trên Mac của chủ repo (2026-12-31):
+exit 0, không hiện gì, không có mục Script Editor.
+
+1. Mở Script Editor (`/Applications/Utilities/`).
+2. Dán `display notification "test" with title "Agent inbox"` rồi bấm Run.
+3. Khi macOS hỏi thì cho phép thông báo.
+4. Vào System Settings → Notifications → Script Editor, bật **Banners**.
+
+`--desktop-mcp` in các bước này sau khi cài; nó không bao giờ chạy `osascript`. Làm xong các bước này
+banner có hiện trên Mac của chủ repo không: **chưa đo**.
+
+**Bấm vào thông báo kiểu này sẽ mở Script Editor**, không phải Claude Desktop
+([báo cáo](https://github.com/GooDAnDReaDY/dsh-plugin-notify/issues/8);
+[tài liệu của Apple](https://developer.apple.com/library/archive/documentation/LanguagesUtilities/Conceptual/MacAutomationScriptingGuide/DisplayNotifications.html)
+nói điều tương tự về nút Show của thông báo kiểu alert). Đóng nó lại; tin vẫn đọc bằng `inbox_read` như
+thường.
+
+**Sau đó kiểm tra**, khi watcher đang chạy:
 
 ```bash
 python3 scripts/agent_send.py --to claude-ai --from agentflow-lab/planner "thử thông báo"
 ```
+
+Nếu không thấy gì thì `osascript` cũng không báo. Kiểm tra xem có chế độ **Focus** nào đang lọc không, rồi
+mục Script Editor ở trên, rồi mục của app terminal bạn dùng
+([có một báo cáo](https://github.com/gsd-build/gsd-2/issues/2632) nói terminal gọi lệnh mới là bên cần
+quyền). Watcher chạy nền (launchd) có thể không hiện gì
+([thảo luận](https://forum.latenightsw.com/t/trying-to-use-terminal-for-display-notification/5068)).
 
 Vì sao không dùng thông báo trình duyệt của dashboard: nó cần server dashboard đang chạy, một tab đang
 mở và bạn đã bật; watcher thì vốn đã thấy mọi tin.
