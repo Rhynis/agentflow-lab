@@ -31,6 +31,9 @@ for k in (
     "CLAUDE_CODE_SESSION_ID",
     "CLAUDE_PROJECT_DIR",  # set by Claude Code for hooks; tests must not inherit the developer's
     "CLAUDE_EFFORT",
+    "CLAUDE_CODE_MESSAGING_SOCKET",  # the socket bridge: tests only ever see the fake sockets they make
+    "CLAUDE_CODE_TMPDIR",
+    "XDG_RUNTIME_DIR",
 ):
     os.environ.pop(k, None)
 

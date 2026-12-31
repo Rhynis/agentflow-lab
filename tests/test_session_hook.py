@@ -305,3 +305,24 @@ def test_cli_runs_as_a_plain_script(af_home):
     cards(af_home)
     run = subprocess.run(["python3", str(SCRIPTS / "agent_sessions.py"), "--open"], capture_output=True, text=True, check=True)
     assert "aaaaaaaa  vscode  Gasbot/planner" in run.stdout and "bbbbbbbb" not in run.stdout
+
+
+# ------------------------------------------------------------------ the messaging socket (for agentflow/inbox_bridge.py)
+SOCKET_ENV = {"CLAUDE_CODE_MESSAGING_SOCKET": "/tmp/fake/cc-socks/42.sock"}
+
+
+def test_the_card_records_the_messaging_socket_and_never_the_token(git_repo, af_home, tmp_path):
+    env = {**SOCKET_ENV, "CLAUDE_CODE_MESSAGING_TOKEN": "fake-token-0123456789"}
+    hook.run(event("SessionStart", git_repo, transcript(tmp_path), source="startup"), env=env, now=T0)
+    assert session_card.read("sess-c")["socket"] == "/tmp/fake/cc-socks/42.sock"
+    text = (af_home / "sessions" / "sess-c.json").read_text()
+    assert "fake-token" not in text and "TOKEN" not in text
+
+
+def test_the_socket_is_cleared_by_a_session_start_without_one_and_kept_otherwise(git_repo, af_home, tmp_path):
+    tpath = transcript(tmp_path)
+    hook.run(event("SessionStart", git_repo, tpath, source="startup"), env=SOCKET_ENV, now=T0)
+    hook.run(event("Stop", git_repo, tpath), env={}, now=T0 + 60)
+    assert session_card.read("sess-c")["socket"] == "/tmp/fake/cc-socks/42.sock"
+    hook.run(event("SessionStart", git_repo, tpath, source="resume"), env={}, now=T0 + 120)
+    assert session_card.read("sess-c")["socket"] is None
