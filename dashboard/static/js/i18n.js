@@ -31,6 +31,8 @@ const I18N = {
     ret_set:"Muốn giữ lâu hơn, đặt \"cleanupPeriodDays\" trong ~/.claude/settings.json, ví dụ 3650.",
     ret_raise:"Muốn giữ lâu hơn, tăng \"cleanupPeriodDays\" trong ~/.claude/settings.json, ví dụ 3650.",
     ret_history:"Lịch sử chỉ giữ số liệu của phiên, không giữ nội dung.",ret_dismiss:"Ẩn",
+    req_title:"Yêu cầu dispatch",req_help:"Phiên khác xin mở một job headless mới. Ở đây chỉ xem: chủ repo duyệt hoặc từ chối trong terminal bằng python scripts/dispatch_requests.py approve <id> (hoặc deny <id>).",
+    req_none:"Không có yêu cầu nào đang chờ.",req_unread:"{n} tin chưa đọc: chạy python scripts/dispatch_requests.py list",req_from:"từ",req_error:"Tính năng đang tắt: {e}",
     r_pass_to_review:"test pass, chuyển reviewer",r_pass_skip_review:"test pass, kết thúc không review",r_fail_retry:"test fail, về {to} (không gọi reviewer)",
     r_fail_max:"vẫn fail sau {n} lượt, dừng",r_approved:"reviewer approve",r_revise:"reviewer yêu cầu sửa, về {to}",r_revise_max:"vẫn bị yêu cầu sửa sau {n} lượt, dừng",
     f_run:"Bắt đầu run",f_end:"Run kết thúc: {o} sau {i} lượt coder",f_replayed:"Phát lại xong: {o} sau {i} lượt coder",f_llm:"{m} trả lời trong {s}s, vào {a} ra {b}, kèm {h} tin cũ",
@@ -77,6 +79,8 @@ const I18N = {
     ret_set:"To keep them longer, set \"cleanupPeriodDays\" in ~/.claude/settings.json, for example 3650.",
     ret_raise:"To keep them longer, raise \"cleanupPeriodDays\" in ~/.claude/settings.json, for example 3650.",
     ret_history:"The history keeps each session's numbers, not its messages.",ret_dismiss:"Dismiss",
+    req_title:"Dispatch requests",req_help:"Another session is asking for a new headless job. This list is read only: the owner approves or denies in a terminal with python scripts/dispatch_requests.py approve <id> (or deny <id>).",
+    req_none:"No request is waiting.",req_unread:"{n} unread message(s): run python scripts/dispatch_requests.py list",req_from:"from",req_error:"The feature is off: {e}",
     r_pass_to_review:"tests passed, on to the reviewer",r_pass_skip_review:"tests passed, finishing without review",r_fail_retry:"tests failed, back to {to} (reviewer not called)",
     r_fail_max:"still failing after {n} attempts, stopping",r_approved:"reviewer approved",r_revise:"reviewer asked for changes, back to {to}",r_revise_max:"still asked to revise after {n} attempts, stopping",
     f_run:"Run started",f_end:"Run finished: {o} after {i} coder attempts",f_replayed:"Replay finished: {o} after {i} coder attempts",f_llm:"{m} answered in {s}s, in {a} out {b}, with {h} earlier messages",
@@ -281,7 +285,7 @@ function applyLang(){
   document.querySelectorAll("[data-tp]").forEach(el => el.placeholder = t(el.dataset.tp));
   document.querySelectorAll(".lang button").forEach(b => b.classList.toggle("on", b.dataset.lang===lang));
   fillWindowSelect(); drawRegions(); renderFlowList(); loadPresets(); loadRuns();
-  refreshSessionVisibility(); renderRetention(); paintDaily();
+  refreshSessionVisibility(); renderRetention(); paintDaily(); renderRequests();
   for (const n of nodes.values()) renderBox(n);
   for (const e of edges.values()) drawEdge(e);
   if (followId) renderFollow(true);

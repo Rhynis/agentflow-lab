@@ -85,6 +85,113 @@ Every denial is listed in the report's `permission_denials`, so the planner sees
 Headless sessions write transcripts too, so they appear on the board under the planner that dispatched them, joined
 by an arrow labelled with the handoff file. Click to follow every command.
 
+## 5. Let another session ask for a job
+
+Another session (the claude.ai chat, for one) can ask this Mac to start a headless implementer. **A request never
+starts work by itself**: the owner approves it at a terminal, and there is no automatic approval.
+
+### Why there is a gate
+
+[#90](https://github.com/Rhynis/agentflow-lab/issues/90) summarises research its author read on 2026-12-31 (the
+pages were not re-read for this text): text read as data can be acted on as instructions, unattended runs act before
+anyone reviews them, hand-offs between agents are a weak point, and filters against injection have been bypassed. The
+usual advice is to assume an injection succeeds and limit what it can reach. So a message is information, never
+permission ([ADR 6](adr/0006-agent-inbox.md)), and a person says yes to each job.
+
+- [Prompt injection in coding agents](https://www.sonarsource.com/resources/library/prompt-injection-coding-agents/)
+- [Cross-agent prompt injection](https://failurefirst.org/research/reports/38-cross-agent-prompt-injection/)
+- [Repos, issues and web pages as attack surface](https://dev.to/drew_60e8126e2de2f177050e/prompt-injection-in-coding-agents-repos-issues-and-web-pages-as-attack-surface-44kn)
+
+### Turn it on: the policy
+
+Without `~/.agentflow/dispatch-policy.json` the feature is off. It must be a regular file, owned by you, mode 0600;
+anything else turns the feature off with an error.
+
+```json
+{
+  "senders": ["claude-ai"],
+  "projects": {"agentflow-lab": "/Users/you/Projects/agentflow-lab"},
+  "handoff_dirs": ["/Users/you/Projects/build-foundation/projects/agentflow-lab/handoffs"],
+  "branch_pattern": "(feat|fix|chore|docs)-[a-z0-9-]+",
+  "max_concurrent": 1,
+  "daily_cap": 3
+}
+```
+
+```bash
+chmod 600 ~/.agentflow/dispatch-policy.json
+```
+
+Optional: `worktree_pattern` (a regular expression for the worktree's name) and `max_timeout_min` (default 90).
+An unknown key is an error. Whatever `branch_pattern` says, `main`, `master` and names git could read as something
+else are refused.
+
+### Send, decide
+
+The request is a message to `<project>/dispatch`, where `<project>` is a key of `projects`. Its body is JSON with
+`handoff`, `branch`, `worktree` and optionally `timeout_min`; any other field is refused.
+
+```bash
+python3 scripts/agent_send.py --from claude-ai --to agentflow-lab/dispatch \
+  '{"handoff": "/Users/you/.../handoffs/handoff-91.txt", "branch": "docs-typo", "worktree": "typo", "timeout_min": 30}'
+```
+
+On the Mac:
+
+```bash
+python scripts/dispatch_requests.py list          # reads new requests and shows the pending ones; starts nothing
+python scripts/dispatch_requests.py approve <id>  # shows the request, asks you to type the id
+python scripts/dispatch_requests.py deny <id> --reason "not now"
+python scripts/dispatch_requests.py list --all    # every request with its state
+```
+
+Nothing reads requests by itself and nothing notifies you: run `list`. The dashboard's Control tab shows the requests
+`list` has read, without buttons, and how many messages are still unread.
+
+A request that fails a check (sender, project, hand-off folder, names, timeout, caps) is moved to
+`inbox/<project>/dispatch/rejected/` with a `.reason` file. Symlinks in the hand-off path are resolved first, so it
+must really be inside an allowed folder. The hand-off's sha256 is recorded; if the file changed by the time you
+approve, the request is rejected.
+
+On approval it runs `git fetch origin`, adds `<repo>/.worktrees/<worktree>` on the new branch from `origin/main`
+(refused if the branch, here or on origin, or the folder exists), creates `.venv` and installs
+`requirements-dev.txt` (or `requirements.txt`) if the worktree has one, then calls
+`dispatch.py <hand-off> --cwd <worktree> --detach`, plus `--timeout-min` when the request has a `timeout_min`. It never
+adds `--allow` or `--allow-main-checkout`: the allow and deny lists above apply as they are. The job reads a copy of
+the hand-off made at approval, in `~/.agentflow/dispatch-requests/handoffs/<id>/`, and its report lands next to it.
+
+The sender gets a reply in `~/.agentflow/outbox/<sender>/`: `started` with the report path, or `rejected`, `denied`
+or `failed` with the reason. There is no second reply when the job finishes.
+
+`~/.agentflow/dispatch-requests/audit.jsonl` records each request, decision and job: the time, and for a decision the
+OS user and that it came from an interactive terminal, never a name somebody claimed. The job id is the report's name.
+
+### What the gate does not do
+
+- The terminal and the typed id stop accidents and casual misuse by another session. They do **not** stop a
+  determined process running as your user: it can fake a terminal, call the Python functions, or edit the files.
+  A Claude Code session's Bash tool is expected to have no terminal, so a planner session cannot approve; not measured.
+- The sender name is self-declared (`agent_send.py --from`). `senders` is a filter, not authentication.
+- Anything that can write `~/.agentflow` can change the policy, the pending requests, the hand-off copy before the
+  job reads it, and the audit log, which this code only appends to but nothing protects. That includes a claude.ai
+  chat that has `~/.agentflow` connected as a folder, as [INBOX.md](INBOX.md) describes. Read what `approve` shows.
+- The hand-off's content is what the job will act on. The hash tells you it did not change, not that it is safe:
+  read it before you approve.
+
+### Limits
+
+- Local and Mac only. For cloud work there is the
+  [routines `/fire` API](https://platform.claude.com/docs/en/api/claude-code/routines-fire): per #90, a new cloud
+  session per call, a per-routine token, 30 fires per hour per routine, no access to the Mac's files. Not built here.
+- The job uses your Claude sign-in. It ends between 2027-01-05 and 2027-01-08
+  ([ADR 9](adr/0009-cross-session-messaging.md)). `claude -p` uses `ANTHROPIC_API_KEY` when it is set
+  ([authentication](https://code.claude.com/docs/en/authentication)), and the job inherits the environment of the
+  terminal you approve in. #90 reports `apiKeySource: none` on the owner's Mac; not checked here.
+- `max_concurrent` counts only jobs started this way. A job counts until its report exists, or 5 minutes past its
+  timeout (the request's `timeout_min`, else `max_timeout_min`). `daily_cap` counts approvals per local day, including ones that then failed.
+- A failed job keeps whatever it had created (branch, worktree): remove it before asking for the same names again.
+- No session should have the role `dispatch`: it would receive the requests as ordinary messages.
+
 ## Limits
 
 - Each dispatch is a new session on your plan's quota, like any other session.

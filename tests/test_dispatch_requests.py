@@ -219,6 +219,15 @@ def test_a_message_id_that_is_not_a_file_name_is_rejected(world, cli, capsys, ba
     assert not list(world.home.rglob("evil*"))
 
 
+def test_an_odd_created_time_does_not_stop_the_scan(world, cli, capsys):
+    world.policy()
+    path = inbox.send("proj/dispatch", world.body(), sender="claude-ai")
+    msg = {**json.loads(path.read_text()), "created": "\ud800\x1b[2J" + "x" * 500}
+    path.write_text(json.dumps(msg))  # a lone surrogate cannot be written back as UTF-8
+    assert "\x1b" not in scan(cli, capsys)
+    assert world.state(msg["id"]) == "pending"
+
+
 def test_a_message_id_seen_before_is_rejected(world, cli, capsys):
     world.policy()
     path = inbox.send("proj/dispatch", world.body(), sender="claude-ai")
