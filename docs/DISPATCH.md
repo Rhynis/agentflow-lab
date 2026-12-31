@@ -104,8 +104,17 @@ permission ([ADR 6](adr/0006-agent-inbox.md)), and a person says yes to each job
 
 ### Turn it on: the policy
 
-Without `~/.agentflow/dispatch-policy.json` the feature is off. It must be a regular file, owned by you, mode 0600;
-anything else turns the feature off with an error.
+The policy, the requests and the audit log are in a private folder, not in `~/.agentflow`, which a chat may be given:
+
+- macOS: `~/Library/Application Support/agentflow-private`
+- elsewhere: `$XDG_CONFIG_HOME/agentflow-private`, or `~/.config/agentflow-private`
+- `AGENTFLOW_PRIVATE_HOME` (an absolute path) overrides both. Set it for `dispatch_requests.py` and the dashboard alike.
+
+**Never mount this folder, or a folder above it, into the desktop app's VM or connect it to a chat.** `list` creates it
+with mode 0700. Without `dispatch-policy.json` in it the feature is off. The policy must be a regular file, owned by
+you, mode 0600. The feature is also off, with an error, when the folder is open to other users, or is inside
+`AGENTFLOW_HOME`, `~/.agentflow`, the agentflow-lab checkout the scripts run from, or a hand-off folder or project
+repository named in the policy.
 
 ```json
 {
@@ -119,7 +128,10 @@ anything else turns the feature off with an error.
 ```
 
 ```bash
-chmod 600 ~/.agentflow/dispatch-policy.json
+python scripts/dispatch_requests.py list   # creates the folder
+P="$HOME/Library/Application Support/agentflow-private"
+"${EDITOR:-vi}" "$P/dispatch-policy.json"  # the example above, with your paths
+chmod 600 "$P/dispatch-policy.json"
 ```
 
 Optional: `worktree_pattern` (a regular expression for the worktree's name) and `max_timeout_min` (default 90).
@@ -145,8 +157,13 @@ python scripts/dispatch_requests.py deny <id> --reason "not now"
 python scripts/dispatch_requests.py list --all    # every request with its state
 ```
 
-Nothing reads requests by itself and nothing notifies you: run `list`. The dashboard's Control tab shows the requests
-`list` has read, without buttons, and how many messages are still unread.
+Nothing reads requests by itself and nothing notifies you: run `list`. It copies each request from the inbox into the
+private folder, where it is decided. Typing the request id is the whole confirmation: the hand-off path is shown with
+it, not typed. The dashboard's Control tab shows the requests `list` has read, without buttons, and how many messages
+are still unread.
+
+`<project>/dispatch` is a reserved address: the inbox hook, the channel and the socket bridge never give its messages
+to a session, in any case of the letters. Only `list` reads them.
 
 A request that fails a check (sender, project, hand-off folder, names, timeout, caps) is moved to
 `inbox/<project>/dispatch/rejected/` with a `.reason` file. Symlinks in the hand-off path are resolved first, so it
@@ -158,12 +175,14 @@ On approval it runs `git fetch origin`, adds `<repo>/.worktrees/<worktree>` on t
 `requirements-dev.txt` (or `requirements.txt`) if the worktree has one, then calls
 `dispatch.py <hand-off> --cwd <worktree> --detach`, plus `--timeout-min` when the request has a `timeout_min`. It never
 adds `--allow` or `--allow-main-checkout`: the allow and deny lists above apply as they are. The job reads a copy of
-the hand-off made at approval, in `~/.agentflow/dispatch-requests/handoffs/<id>/`, and its report lands next to it.
+the hand-off made at approval, in `dispatch-requests/handoffs/<id>/` of the private folder, and its report lands next
+to it.
 
 The sender gets a reply in `~/.agentflow/outbox/<sender>/`: `started` with the report path, or `rejected`, `denied`
-or `failed` with the reason. There is no second reply when the job finishes.
+or `failed` with the reason. A chat cannot open that path, since it is in the private folder. There is no second reply
+when the job finishes.
 
-`~/.agentflow/dispatch-requests/audit.jsonl` records each request, decision and job: the time, and for a decision the
+`dispatch-requests/audit.jsonl` in the private folder records each request, decision and job: the time, and for a decision the
 OS user and that it came from an interactive terminal, never a name somebody claimed. The job id is the report's name.
 
 ### What the gate does not do
@@ -172,9 +191,13 @@ OS user and that it came from an interactive terminal, never a name somebody cla
   determined process running as your user: it can fake a terminal, call the Python functions, or edit the files.
   A Claude Code session's Bash tool is expected to have no terminal, so a planner session cannot approve; not measured.
 - The sender name is self-declared (`agent_send.py --from`). `senders` is a filter, not authentication.
-- Anything that can write `~/.agentflow` can change the policy, the pending requests, the hand-off copy before the
-  job reads it, and the audit log, which this code only appends to but nothing protects. That includes a claude.ai
-  chat that has `~/.agentflow` connected as a folder, as [INBOX.md](INBOX.md) describes. Read what `approve` shows.
+- The private folder keeps out a chat that only has shared folders, not your user account. Any process running as you,
+  including a headless job or a session allowed to write outside its own folder, can change the policy, a pending
+  request, the hand-off copy before the job reads it, and the audit log, which this code only appends to but nothing
+  protects. Read what `approve` shows.
+- A chat that can write to a connected agentflow-lab checkout can change the scripts you run to approve, and
+  `scripts/dispatch.config.json`, which the job obeys. Once the chat uses the MCP tools of #89 it no longer needs the
+  whole `~/.agentflow` mounted: mount at most `inbox/` and `outbox/` ([INBOX.md](INBOX.md)).
 - The hand-off's content is what the job will act on. The hash tells you it did not change, not that it is safe:
   read it before you approve.
 
@@ -186,11 +209,12 @@ OS user and that it came from an interactive terminal, never a name somebody cla
 - The job uses your Claude sign-in. It ends between 2027-01-05 and 2027-01-08
   ([ADR 9](adr/0009-cross-session-messaging.md)). `claude -p` uses `ANTHROPIC_API_KEY` when it is set
   ([authentication](https://code.claude.com/docs/en/authentication)), and the job inherits the environment of the
-  terminal you approve in. #90 reports `apiKeySource: none` on the owner's Mac; not checked here.
+  terminal you approve in. `apiKeySource: none` was observed by the planner on 2026-12-31 in the init event of
+  `claude -p` runs on the owner's Mac.
 - `max_concurrent` counts only jobs started this way. A job counts until its report exists, or 5 minutes past its
   timeout (the request's `timeout_min`, else `max_timeout_min`). `daily_cap` counts approvals per local day, including ones that then failed.
 - A failed job keeps whatever it had created (branch, worktree): remove it before asking for the same names again.
-- No session should have the role `dispatch`: it would receive the requests as ordinary messages.
+- A session with the role `dispatch` receives nothing at `<project>/dispatch`; its session id still works.
 
 ## Limits
 

@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from agentflow import dispatch_policy, dispatch_requests, dispatch_store  # noqa: E402
+from agentflow import dispatch_policy, dispatch_requests, dispatch_store, inbox  # noqa: E402
 
 
 def parse(argv: list[str] | None) -> argparse.Namespace:
@@ -78,6 +78,7 @@ def show(everything: bool) -> int:
         print(f"F4 is off: {exc}")
         return 1
     if policy is None:
+        inbox.ensure_dir(dispatch_policy.private_home())  # mode 0700, ready for the policy
         print(dispatch_requests.off_reason())
         return 0
     dispatch_requests.ingest(policy)

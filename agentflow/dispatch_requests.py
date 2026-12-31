@@ -5,8 +5,9 @@ becomes a pending request, or goes to that inbox's rejected/ with the reason. No
 approve() is called from an interactive terminal and confirmed there; there is no automatic approval.
 Every step is in the audit log (agentflow/dispatch_store.py) and the sender gets a reply in its outbox.
 
+Requests arrive through the inbox and are copied into the private folder, which is where they are decided.
 The terminal requirement stops accidents and casual misuse by another session. It does not stop a
-determined process running as the same user, which can fake a terminal or edit these files.
+determined process running as the same user, which can fake a terminal or edit the private folder.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ logger = logging.getLogger("agentflow.dispatch_requests")
 Record = store.Record
 Confirm = Callable[[Record], bool]  # shows a pending request to the person deciding; True when they typed its id
 
-ROLE = "dispatch"  # <project>/dispatch: requests arrive here, no session should listen on it
+ROLE = inbox.REQUEST_ROLE  # <project>/dispatch: requests arrive here, and no session is given them
 NO_TERMINAL = "approve and deny need an interactive terminal: stdin is not a TTY"
 NOT_PENDING = "no pending request with this id"
 CREATED_CHARS = 40
@@ -263,6 +264,7 @@ def approve(request_id: str, confirm: Confirm) -> dict[str, str]:
 def deny(request_id: str, confirm: Confirm, reason: str = "") -> dict[str, str]:
     """Turn down one pending request, confirmed at the terminal."""
     try:
+        _policy_for(request_id)  # without a usable policy F4 is off, for this too
         shown = _ask(request_id, confirm)
         with store.lock():
             return _close(_still(shown), "pending", "denied", reason, **_who())

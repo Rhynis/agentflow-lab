@@ -1,6 +1,6 @@
 """Dispatch requests on disk, and the append-only audit log.
 
-  AGENTFLOW_HOME/dispatch-requests/
+  <private folder>/dispatch-requests/             see dispatch_policy.private_home()
     pending/ started/ denied/ rejected/ failed/   one <id>.json per request, in the folder of its state
     handoffs/<id>/<name>                          the approved hand-off, as it was hashed; the job's report lands here
     audit.jsonl                                   one line per event, only ever appended to
@@ -20,7 +20,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from agentflow import inbox
+from agentflow import dispatch_policy, inbox
 
 Record = dict[str, Any]
 
@@ -31,7 +31,7 @@ GRACE_S = 300
 
 def root() -> Path:
     """Return the folder of the requests."""
-    return inbox.home() / "dispatch-requests"
+    return dispatch_policy.private_home() / "dispatch-requests"
 
 
 @contextlib.contextmanager

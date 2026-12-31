@@ -37,6 +37,7 @@ DEFAULT_ROLE = "implementer"
 MAX_BYTES = 64 * 1024
 SEGMENT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 RESERVED = {"delivered", "rejected"}
+REQUEST_ROLE = "dispatch"  # <project>/dispatch takes requests for new jobs (agentflow/dispatch_requests.py)
 FIELDS = ("id", "from", "to", "created", "body")
 GIT_TIMEOUT_S = 2
 CLAIMED = ".claim."
@@ -255,6 +256,17 @@ def recover(folder: Path) -> None:
                 settle(taken, delivered=False)
 
 
+def pending_files(address: str) -> list[Path]:
+    """Return the message files that may be delivered to a session for an address, oldest first.
+
+    None for <project>/dispatch, in any case of the letters: only the request processor reads that folder.
+    """
+    parts = parse_address(address)
+    if len(parts) == 2 and parts[1].casefold() == REQUEST_ROLE:
+        return []
+    return sorted(inbox_dir(address).glob("*.json"))
+
+
 def claim_pending(address: str) -> list[Message]:
     """Deliver every pending message of an address once: refuse unsafe files, claim the rest by rename."""
     folder = inbox_dir(address)
@@ -262,7 +274,7 @@ def claim_pending(address: str) -> list[Message]:
         return []
     recover(folder)
     out = []
-    for path in sorted(folder.glob("*.json")):
+    for path in pending_files(address):
         msg, reason = read_checked(path, address)
         if msg is None:
             reject(path, reason)

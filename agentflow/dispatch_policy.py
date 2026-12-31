@@ -1,7 +1,9 @@
 """What a dispatch request (F4, docs/DISPATCH.md) may ask for: the owner's local policy, and the checks against it.
 
-The policy is AGENTFLOW_HOME/dispatch-policy.json (default ~/.agentflow), a regular file with mode 0600
-owned by this user. Without it F4 is off; one that fails these checks turns F4 off with an error.
+The policy is dispatch-policy.json in a private folder (private_home()), a regular file with mode 0600 owned
+by this user. The requests and the audit log are kept there too, so that writing to a shared folder such as
+~/.agentflow does not reach them. Without a policy F4 is off; one that fails these checks, or a private
+folder that others may write to, turns F4 off with an error.
 """
 
 from __future__ import annotations
@@ -11,7 +13,8 @@ import json
 import os
 import re
 import stat
-from collections.abc import Callable
+import sys
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
@@ -20,6 +23,8 @@ from agentflow import inbox
 
 POLICY_NAME = "dispatch-policy.json"
 POLICY_MODE = 0o600
+PRIVATE_NAME = "agentflow-private"
+REPO = Path(__file__).resolve().parent.parent  # this checkout: the claude.ai chat may be given it (docs/INBOX.md)
 MAX_HANDOFF_BYTES = 256 * 1024
 DEFAULT_MAX_TIMEOUT_MIN = 90  # dispatch.defaults.json's timeout_min
 # Applied whatever the policy's own pattern says. Git reads a leading "-" as an option.
@@ -63,9 +68,53 @@ class Request:
     timeout_min: float | None = None
 
 
+def private_home() -> Path:
+    """Return the folder of the policy and the requests: AGENTFLOW_PRIVATE_HOME, else one nothing else shares."""
+    stated = os.getenv("AGENTFLOW_PRIVATE_HOME")
+    if stated:
+        return Path(stated).expanduser()
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / PRIVATE_NAME
+    xdg = os.getenv("XDG_CONFIG_HOME", "")
+    return (Path(xdg) if os.path.isabs(xdg) else Path.home() / ".config") / PRIVATE_NAME
+
+
 def policy_path() -> Path:
     """Return where the policy is read from."""
-    return inbox.home() / POLICY_NAME
+    return private_home() / POLICY_NAME
+
+
+def _inside(path: Path, folder: Path) -> bool:
+    """Tell whether path is folder or below it, as written or with links followed, whatever the letters' case."""
+    target = folder.resolve()
+    for spelled in (path, path.resolve()):
+        for part in (spelled, *spelled.parents):
+            if part == target or (part.exists() and target.exists() and part.samefile(target)):
+                return True
+    return False
+
+
+def _keep_apart(private: Path, shared: Iterable[Path]) -> None:
+    for folder in shared:
+        if _inside(private, folder):
+            raise PolicyError(
+                f"the private folder {private} is inside {folder}, which others may write to: "
+                "set AGENTFLOW_PRIVATE_HOME elsewhere"
+            )
+
+
+def _check_private(private: Path) -> None:
+    """Refuse a private folder that a shared folder contains, or that another user can read or write."""
+    if not private.is_absolute():
+        raise PolicyError("AGENTFLOW_PRIVATE_HOME must be an absolute path")
+    _keep_apart(private, (inbox.home(), Path.home() / ".agentflow", REPO))
+    if not private.exists():
+        return
+    st = private.stat()
+    if st.st_uid != os.getuid():
+        raise PolicyError(f"{private} is owned by uid {st.st_uid}, not by this user")
+    if st.st_mode & 0o077:
+        raise PolicyError(f"{private} is open to others (mode {stat.S_IMODE(st.st_mode):04o}): chmod 700 it")
 
 
 def digest(content: bytes) -> str:
@@ -163,8 +212,17 @@ def _parse_policy(raw: bytes) -> Policy:
 
 def load() -> Policy | None:
     """Return the policy, or None when there is no file; raise PolicyError for one that must not be used."""
-    raw = _read_owned(policy_path())
-    return None if raw is None else _parse_policy(raw)
+    private = private_home()
+    try:
+        _check_private(private)
+        raw = _read_owned(policy_path())
+        if raw is None:
+            return None
+        policy = _parse_policy(raw)
+        _keep_apart(private, (*policy.handoff_dirs, *policy.projects.values()))
+    except (OSError, RuntimeError) as exc:  # RuntimeError: a symlink loop, before Python 3.13
+        raise PolicyError(f"cannot check the private folder {private}: {exc}") from exc
+    return policy
 
 
 def parse_body(body: str) -> Request:

@@ -24,10 +24,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 - Requests for new headless jobs (#90): a JSON message to `<project>/dispatch` is checked against an owner-only
-  policy (`~/.agentflow/dispatch-policy.json`; none means off) and waits until the owner approves it at a terminal
-  with `scripts/dispatch_requests.py`; there is no automatic approval. Approval creates the worktree and calls
-  `dispatch.py --cwd … --detach` without adding a permission. Requests, decisions and jobs are logged, the sender
-  gets a reply, and the dashboard lists pending requests read-only. See docs/DISPATCH.md.
+  policy (none means off) and waits until the owner approves it at a terminal with `scripts/dispatch_requests.py`;
+  there is no automatic approval. Approval creates the worktree and calls `dispatch.py --cwd … --detach` without
+  adding a permission. Requests, decisions and jobs are logged, the sender gets a reply, and the dashboard lists
+  pending requests read-only. The policy, requests and log are in a private folder (`AGENTFLOW_PRIVATE_HOME`;
+  never mount it into the desktop app's VM), and `<project>/dispatch` is no longer delivered to any session.
+  See docs/DISPATCH.md.
 - Explanations on the board (#47), in Vietnamese and English: what each metric, field, box and arrow
   is, how it is computed, where the data comes from and its caveats. Shown in a tooltip on hover and
   keyboard focus (Esc closes it) and all on one page behind the new "?" button.
