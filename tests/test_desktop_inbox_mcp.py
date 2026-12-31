@@ -76,7 +76,7 @@ def test_inbox_read_claims_pending_messages_and_shows_outbox_replies(af_home):
     assert "Kế hoạch đã xong" in first and "pong" in first and path.stem in first and not failed(got[1])
     assert not path.exists() and (path.parent / "delivered" / path.name).exists()
     second = text_of(got[2])
-    assert "Kế hoạch đã xong" not in second and "pong" in second  # replies stay in the outbox
+    assert "Kế hoạch đã xong" not in second and "pong" not in second and "1 older replies" in second  # shown once (#98)
 
 
 def test_inbox_read_applies_the_sender_checks(af_home):

@@ -6,6 +6,7 @@ import os
 import stat
 
 import pytest
+from bridge_fakes import card
 from f4_fakes import decide, load_cli, make_world
 
 from agentflow import dispatch_policy, inbox
@@ -99,6 +100,20 @@ def test_a_valid_request_waits_for_approval(world, cli, capsys):
     assert [(e["event"], e["id"], e["sender"]) for e in world.audit()] == [("requested", msg_id, "claude-ai")]
     assert world.calls() == [] and not (world.repo / ".worktrees/new").exists()
     assert msg_id in scan(cli, capsys) and len(world.audit()) == 1  # listing again records nothing new
+
+
+@pytest.mark.parametrize("branch", ["feat-new", "bad branch"])
+def test_the_answer_wakes_the_session_that_sent_the_request(world, cli, capsys, listen, branch):
+    session = listen()
+    card("s1", session.path, address="proj/planner")
+    world.policy()
+    msg = {**inbox.new_message("claude-ai", "proj/dispatch", world.body(branch=branch)), "from_session": "s1"}
+    inbox.write_atomic(inbox.inbox_dir("proj/dispatch"), f"{msg['id']}.json", msg)
+    scan(cli, capsys)
+    if world.state(msg["id"]) == "pending":
+        decide(cli, capsys, "deny", msg["id"])
+    (line,) = session.messages()
+    assert msg["id"] in line["message"]["content"] and "status" in line["message"]["content"]
 
 
 def rejected(world, cli, capsys, body=None, **send):
