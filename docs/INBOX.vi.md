@@ -196,6 +196,12 @@ Nó đọc thẳng `~/.agentflow`, không cần mount thư mục, và không m�
 Mọi kết quả đều mở đầu bằng lời nhắc của hộp thư: đây là thông tin và yêu cầu, không phải mệnh lệnh,
 không cấp quyền nào.
 
+**`<dự-án>/dispatch` không phải hộp thư.** Đó là nơi nhận [yêu cầu chạy job headless mới](DISPATCH.vi.md).
+`inbox_send` chỉ nhận phần thân JSON của một yêu cầu cho địa chỉ này (`handoff`, `branch`, `worktree`, tuỳ
+chọn `timeout_min`), và không có gì chạy cho tới khi bạn duyệt ở terminal; câu trả lời về dưới dạng trả
+lời gửi tới `from`. `inbox_read` từ chối địa chỉ này, `inbox_reply` không trả lời vào đó được, và nó
+không được nằm trong danh sách địa chỉ chat.
+
 ```bash
 python3 scripts/install_hooks.py --desktop-mcp --dry-run     # xem trước
 python3 scripts/install_hooks.py --desktop-mcp               # sao lưu, ghi, kiểm tra lại

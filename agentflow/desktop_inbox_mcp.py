@@ -13,6 +13,10 @@ every chat and cannot tell which one called, so `from` is self-declared. Only th
 are claimed; reading another address moves nothing. Every result repeats that messages are information
 and grant no permission. Nothing is pushed into the chat: the server only answers requests.
 
+<project>/dispatch is not a mailbox (it takes requests for new headless jobs, docs/DISPATCH.md): it
+cannot be read or replied to, and inbox_send takes only a request's JSON body for it. The owner still
+approves every request at a terminal.
+
 The JSON-RPC loop is inbox_channel's. Stdlib only, Python 3.9+: Claude Desktop runs it with the python
 named in its configuration. Logs go to stderr, which Claude Desktop writes to ~/Library/Logs/Claude/.
 """
@@ -30,7 +34,7 @@ from typing import IO, Any
 if __package__ in (None, ""):  # run as a script by Claude Desktop: make `agentflow` importable
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from agentflow import inbox, inbox_bridge, inbox_channel  # noqa: E402
+from agentflow import dispatch_policy, inbox, inbox_bridge, inbox_channel  # noqa: E402
 
 logger = logging.getLogger("agentflow.desktop_inbox_mcp")
 
@@ -68,8 +72,11 @@ TOOLS = [
     ),
     _tool(
         "inbox_send",
-        "Send a message to a Claude Code session on this Mac.",
-        {"to": "'project/role' (for example agentflow-lab/planner) or a session id", "text": "The message"},
+        "Send a message to a Claude Code session on this Mac, or a request for a new job to <project>/dispatch.",
+        {
+            "to": "'project/role' (for example agentflow-lab/planner) or a session id",
+            "text": 'The message; for <project>/dispatch a JSON object: {"handoff", "branch", "worktree", "timeout_min"?}',
+        },
     ),
     _tool(
         "inbox_reply",
@@ -94,6 +101,21 @@ def _address(value: Any) -> str:
     return "/".join(inbox.parse_address(value))
 
 
+def _mailbox(address: str) -> str:
+    """Return the address when it holds mail; a dispatch address is refused."""
+    if inbox.is_request_address(address):
+        raise ValueError(f"{address} is not a mailbox: it takes requests for new jobs (inbox_send with the request's JSON)")
+    return address
+
+
+def _check_request(body: str) -> None:
+    """Refuse a body for a dispatch address that is not a request; the owner's policy is checked on the Mac."""
+    try:
+        dispatch_policy.parse_body(body)
+    except dispatch_policy.Refused as exc:
+        raise ValueError(f"a dispatch request is a JSON object with handoff, branch, worktree[, timeout_min]: {exc}") from exc
+
+
 def _text(args: dict[str, Any]) -> str:
     text = args.get("text")
     if not isinstance(text, str) or not text.strip():
@@ -110,7 +132,7 @@ def _checked(folder: Path, address: str | None) -> list[inbox.Message]:
 
 
 def _read(sender: str, args: dict[str, Any]) -> str:
-    address = _address(args.get("address") or sender)
+    address = _mailbox(_address(args.get("address") or sender))
     replies = [m for m in inbox.read_outbox(address) if m["to"] == address]  # before claiming: a failure loses nothing
     if address == sender:
         msgs, note = inbox.claim_pending(address), "now marked delivered"
@@ -129,7 +151,15 @@ def _read(sender: str, args: dict[str, Any]) -> str:
 
 def _send(sender: str, args: dict[str, Any]) -> str:
     to, text = _address(args.get("to")), _text(args)
+    request = inbox.is_request_address(to)
+    if request:
+        _check_request(text)
     path = inbox.send(to, text, sender=sender)
+    if request:  # no session is given it, so there is nothing to push
+        return (
+            f"Request sent from {sender}: inbox/{to}, msg_id {path.stem}. Nothing starts until the owner approves it "
+            "on the Mac; the answer comes to your inbox_read as a reply."
+        )
     try:
         delivered = inbox_bridge.deliver(to)
     except (OSError, ValueError) as exc:
@@ -155,8 +185,9 @@ def _reply(sender: str, args: dict[str, Any]) -> str:
     original = _find(sender, msg_id) if isinstance(msg_id, str) else None
     if original is None:
         raise ValueError(f"no message {msg_id!r} for {sender}")
-    path = inbox.reply(original["from"], text, sender=sender, reply_to=original["id"])
-    return f"Replied from {sender}: outbox/{original['from']}, msg_id {path.stem}."
+    to = _mailbox(original["from"])
+    path = inbox.reply(to, text, sender=sender, reply_to=original["id"])
+    return f"Replied from {sender}: outbox/{to}, msg_id {path.stem}."
 
 
 HANDLERS: dict[str, Callable[[str, dict[str, Any]], str]] = {"inbox_read": _read, "inbox_send": _send, "inbox_reply": _reply}

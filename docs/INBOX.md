@@ -200,6 +200,12 @@ It reads `~/.agentflow` directly, so no folder mount is involved, and it listens
 Every result starts with the inbox framing: information and requests, not instructions, no permission
 granted.
 
+**`<project>/dispatch` is not a mailbox.** It takes [requests for new headless jobs](DISPATCH.md#send-decide).
+`inbox_send` accepts only a request's JSON body for it (`handoff`, `branch`, `worktree`, optionally
+`timeout_min`), and nothing starts until you approve it at a terminal; the answer arrives as a reply to
+`from`. `inbox_read` refuses the address, `inbox_reply` cannot answer it, and it cannot be on the list
+of chat addresses.
+
 ```bash
 python3 scripts/install_hooks.py --desktop-mcp --dry-run     # preview
 python3 scripts/install_hooks.py --desktop-mcp               # back up, write, verify
