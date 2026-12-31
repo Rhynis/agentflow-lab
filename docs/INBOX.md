@@ -271,6 +271,7 @@ folders are visible. Connect `~/.agentflow` (and the repo) as folders, then run
 (`ls $HOME/mnt/` shows the mount names). Verified on the owner's Mac (2026-12-22): files written
 through the mount arrive owned by the user and are accepted. A file that arrives group- or
 world-writable or owned by another user is rejected by design (see `rejected/*.reason`).
+Never mount the private folder of [dispatch requests](DISPATCH.md#turn-it-on-the-policy) into that VM.
 
 ## Remote Control is the owner's path
 

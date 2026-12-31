@@ -216,7 +216,7 @@ def deliver(address: str, note: Note = _warn) -> list[tuple[str, str]]:
         return []
     inbox.recover(folder)
     done = []
-    for path in sorted(folder.glob("*.json")):
+    for path in inbox.pending_files(address):
         found = open_recipient(address, note)
         if found is None:
             break

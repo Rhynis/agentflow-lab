@@ -268,6 +268,7 @@ nối. Kết nối `~/.agentflow` (và repo) làm thư mục, rồi chạy
 (`ls $HOME/mnt/` cho biết tên mount). Đã kiểm chứng trên Mac của chủ repo (2026-12-22): file ghi qua
 mount thuộc đúng user và được chấp nhận. File nào có quyền ghi cho group/others hoặc thuộc user
 khác thì bị từ chối, đúng như thiết kế (xem `rejected/*.reason`).
+Không bao giờ mount thư mục riêng của [yêu cầu mở job](DISPATCH.vi.md#bật-tính-năng-file-policy) vào máy ảo đó.
 
 ## Remote Control là đường của chủ repo
 
