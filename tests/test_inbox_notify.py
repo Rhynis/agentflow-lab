@@ -5,7 +5,7 @@ import logging
 import threading
 
 import pytest
-from bridge_fakes import load
+from bridge_fakes import allow, load
 
 from agentflow import inbox, inbox_bridge, inbox_notify
 
@@ -76,6 +76,14 @@ def test_a_message_claimed_before_the_pass_still_notifies_and_a_moved_one_does_n
     assert inbox_notify.notify_new(runner=run) == []  # also after a restart of the watcher: the state is on disk
 
 
+def test_every_claude_ai_address_on_the_list_is_watched(run):
+    allow("claude-ai", "build-foundation/rules-chat")
+    inbox.send("claude-ai", "a", sender="owner")
+    inbox.send("build-foundation/rules-chat", "b", sender="owner")
+    assert len(inbox_notify.notify_new(runner=run)) == 2
+    assert [c[-1] for c in run.calls] == ["New message for claude-ai", "New message for build-foundation/rules-chat"]
+
+
 def test_only_the_listed_addresses(run):
     inbox.send("proj/planner", "not listed", sender="owner")
     assert inbox_notify.notify_new(runner=run) == []
@@ -129,11 +137,13 @@ def test_watch_runs_the_extra_step_and_survives_its_failure(af_home, caplog):
 
 @pytest.mark.parametrize(
     ("flags", "expected"),
-    [([], 1), (["--notify", "proj/planner"], 1), (["--notify", "claude-ai", "--notify", "proj/planner"], 2)],
+    [([], 2), (["--notify", "proj/planner"], 3), (["--notify", "claude-ai", "--notify", "proj/planner"], 3)],
 )
-def test_cli_watch_notifies_the_listed_addresses(run, monkeypatch, flags, expected):
+def test_cli_watch_notifies_the_list_and_the_extra_addresses(run, monkeypatch, flags, expected):
+    allow("claude-ai", "build-foundation/rules-chat")
     inbox.send("claude-ai", "a", sender="owner")
-    inbox.send("proj/planner", "b", sender="owner")
+    inbox.send("build-foundation/rules-chat", "b", sender="owner")
+    inbox.send("proj/planner", "c", sender="owner")
     monkeypatch.setattr(inbox_bridge, "watch", lambda _stop, _interval, each_pass=None: each_pass())
     assert cli.main(["--watch", *flags]) == 0
     assert len(run.calls) == expected
@@ -145,3 +155,12 @@ def test_cli_no_notify_and_bad_address(run, monkeypatch):
     assert cli.main(["--watch", "--no-notify"]) == 0 and seen == [None]
     with pytest.raises(SystemExit):
         cli.main(["--watch", "--notify", "../etc"])
+
+
+def test_cli_refuses_an_unusable_list_unless_notifications_are_off(run, monkeypatch, capsys):
+    seen = []
+    monkeypatch.setattr(inbox_bridge, "watch", lambda _stop, _interval, each_pass=None: seen.append(each_pass))
+    allow("owner")
+    assert cli.main(["--watch"]) == 2 and seen == []
+    assert "claude_ai.json" in capsys.readouterr().err
+    assert cli.main(["--watch", "--no-notify"]) == 0 and seen == [None]

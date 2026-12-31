@@ -6,18 +6,23 @@ import os
 import subprocess
 import sys
 
-from bridge_fakes import ADDRESS, card
+import pytest
+from bridge_fakes import ADDRESS, allow, card
 
 from agentflow import desktop_inbox_mcp, inbox
 
 SERVER = desktop_inbox_mcp.__file__
+RULES = "build-foundation/rules-chat"
 
 
 def request(number, method, params=None):
     return {"jsonrpc": "2.0", "id": number, "method": method, "params": params or {}}
 
 
-def tool(number, name, **arguments):
+def tool(number, name, sender="claude-ai", **arguments):
+    """A tools/call request; sender=None leaves `from` out."""
+    if sender is not None:
+        arguments["from"] = sender
     return request(number, "tools/call", {"name": name, "arguments": arguments})
 
 
@@ -58,9 +63,9 @@ def test_initialize_and_tools_list_over_stdio(af_home):
     assert init["capabilities"] == {"tools": {}}
     assert init["serverInfo"]["name"] == "agentflow-mailbox"
     assert inbox.PREAMBLE in init["instructions"]
-    tools = {t["name"]: t["inputSchema"]["properties"] for t in got[2]["result"]["tools"]}
+    tools = {t["name"]: t["inputSchema"] for t in got[2]["result"]["tools"]}
     assert sorted(tools) == ["inbox_read", "inbox_reply", "inbox_send"]
-    assert set(tools["inbox_send"]) == {"to", "text"} and set(tools["inbox_reply"]) == {"msg_id", "text"}
+    assert all("from" in schema["properties"] and "from" in schema["required"] for schema in tools.values())
 
 
 def test_inbox_read_claims_pending_messages_and_shows_outbox_replies(af_home):
@@ -83,10 +88,14 @@ def test_inbox_read_applies_the_sender_checks(af_home):
 
 
 def test_inbox_read_of_another_address_takes_nothing(af_home):
+    allow("claude-ai", RULES)
     path = inbox.send("proj/planner", "for the planner", sender="owner")
-    got = serve(tool(1, "inbox_read", address="proj/planner"))
-    assert "for the planner" in text_of(got[1])
-    assert path.exists() and inbox.counts("proj/planner")["delivered"] == 0
+    other_chat = inbox.send(RULES, "for the rules chat", sender="owner")
+    got = serve(tool(1, "inbox_read", address="proj/planner"), tool(2, "inbox_read", address=RULES))
+    assert "for the planner" in text_of(got[1]) and "for the rules chat" in text_of(got[2])
+    assert path.exists() and other_chat.exists()
+    got = serve(tool(1, "inbox_read", sender=RULES))  # its own mail: claimed
+    assert "for the rules chat" in text_of(got[1]) and not other_chat.exists()
 
 
 def test_inbox_read_bad_and_padded_addresses(af_home):
@@ -96,15 +105,55 @@ def test_inbox_read_bad_and_padded_addresses(af_home):
     assert "hello" in text_of(got[2]) and (path.parent / "delivered" / path.name).exists()  # not rejected
 
 
-def test_inbox_send_is_always_from_claude_ai(af_home):
+def test_each_chat_sends_as_its_own_listed_address(af_home):
+    allow("claude-ai", RULES)
     got = serve(
-        tool(1, "inbox_send", to="proj/planner", text="Xin chào", **{"from": "owner", "sender": "owner"}),
+        tool(1, "inbox_send", to="proj/planner", text="Xin chào"),
+        tool(2, "inbox_send", sender=RULES, to="proj/planner", text="from the rules chat"),
         LANG="C",
         LC_ALL="C",
     )
-    assert not failed(got[1]) and "inbox/proj/planner" in text_of(got[1])
-    (msg,) = inbox.claim_pending("proj/planner")
-    assert (msg["from"], msg["body"]) == ("claude-ai", "Xin chào")
+    assert not failed(got[1]) and not failed(got[2]) and "inbox/proj/planner" in text_of(got[1])
+    sent = [(m["from"], m["body"]) for m in inbox.claim_pending("proj/planner")]
+    assert sent == [("claude-ai", "Xin chào"), (RULES, "from the rules chat")]
+
+
+@pytest.mark.parametrize("sender", [None, "owner", "Owner", "proj/planner", RULES, "", ["claude-ai"]])
+def test_a_from_that_is_not_on_the_list_is_refused_by_every_tool(af_home, sender):
+    path = inbox.send("claude-ai", "private", sender="proj/planner")  # no config file: the list is claude-ai
+    got = serve(
+        tool(1, "inbox_read", sender=sender),
+        tool(2, "inbox_send", sender=sender, to="proj/planner", text="x"),
+        tool(3, "inbox_reply", sender=sender, msg_id=path.stem, text="x"),
+    )
+    assert all(failed(got[n]) and "private" not in text_of(got[n]) for n in (1, 2, 3))
+    assert path.exists() and inbox.counts("proj/planner")["pending"] == 0 and inbox.read_outbox("proj/planner") == []
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        '{"addresses": ["claude-ai", "owner"]}',
+        '{"addresses": ["claude-ai", "proj/owner"]}',
+        '{"addresses": []}',
+        '{"addresses": "claude-ai"}',
+        '{"addresses": [1]}',
+        '{"addresses": ["../x"]}',
+        '["claude-ai"]',
+        "{}",
+        "not json",
+    ],
+)
+def test_an_unusable_allowlist_refuses_every_sender(af_home, content):
+    inbox.ensure_dir(af_home)
+    (af_home / "claude_ai.json").write_text(content)
+    with pytest.raises(ValueError):
+        inbox.claude_ai_addresses()
+    got = serve(
+        tool(1, "inbox_send", to="proj/planner", text="x"),
+        tool(2, "inbox_send", sender="owner", to="proj/planner", text="x"),
+    )
+    assert failed(got[1]) and failed(got[2]) and inbox.counts("proj/planner")["pending"] == 0
 
 
 def test_inbox_send_refuses_bad_input(af_home):
@@ -122,6 +171,7 @@ def test_inbox_send_refuses_bad_input(af_home):
 
 
 def test_inbox_reply_reaches_the_senders_outbox(af_home):
+    allow("claude-ai", RULES)
     read = inbox.send("claude-ai", "one", sender="proj/planner")
     got = serve(tool(1, "inbox_read"))
     waiting = inbox.send("claude-ai", "two", sender="proj/implementer")  # the notification showed its msg_id
@@ -132,8 +182,9 @@ def test_inbox_reply_reaches_the_senders_outbox(af_home):
         tool(3, "inbox_reply", msg_id=answered.stem, text="re three"),
         tool(4, "inbox_reply", msg_id="nope", text="x"),
         tool(5, "inbox_reply", msg_id=read.stem, text=""),
+        tool(6, "inbox_reply", sender=RULES, msg_id=read.stem, text="not mine to answer"),
     )
-    assert [failed(got[n]) for n in range(1, 6)] == [False, False, False, True, True]
+    assert [failed(got[n]) for n in range(1, 7)] == [False, False, False, True, True, True]
     sent = {m["body"]: (m["from"], m["to"], m["reply_to"]) for m in inbox.read_outbox("claude-ai") if m["from"] == "claude-ai"}
     assert sent == {
         "re one": ("claude-ai", "proj/planner", read.stem),
@@ -146,7 +197,7 @@ def test_inbox_reply_reaches_the_senders_outbox(af_home):
 # ------------------------------------------------------------------ in-process (counted by coverage)
 def call(name, **arguments):
     server = desktop_inbox_mcp.DesktopMailbox(io.StringIO())
-    res = server.call_tool({"name": name, "arguments": arguments})
+    res = server.call_tool({"name": name, "arguments": {"from": "claude-ai", **arguments}})
     return res.get("isError", False), res["content"][0]["text"]
 
 
@@ -163,6 +214,7 @@ def test_tools_in_process(af_home):
     assert call("inbox_reply", msg_id=path.stem, text="a")[0] is False
     assert call("inbox_reply", msg_id="absent", text="a")[0] is True
     assert call("inbox_send", to="proj/planner", text=7)[0] is True
+    assert call("inbox_send", to="proj/planner", text="x", **{"from": "owner"})[0] is True
     assert call("nope")[0] is True
 
 

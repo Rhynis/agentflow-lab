@@ -73,6 +73,12 @@ class FakeSession:
         self.server.close()
 
 
+def allow(*addresses):
+    """Write the local list of claude.ai chat addresses (AGENTFLOW_HOME/claude_ai.json)."""
+    inbox.ensure_dir(inbox.home())
+    (inbox.home() / "claude_ai.json").write_text(json.dumps({"addresses": list(addresses)}))
+
+
 def dead_pid():
     proc = subprocess.Popen([sys.executable, "-c", "pass"])
     proc.wait()
