@@ -23,6 +23,13 @@ All notable changes to this project are documented here. The format follows
   subagents whose transcripts were deleted. Archived rows are recounted while their transcripts exist.
 
 ### Added
+- A claude.ai mailbox (#89): `agentflow/desktop_inbox_mcp.py` gives a Claude Desktop chat
+  `inbox_read`, `inbox_send` and `inbox_reply`. Each takes `from`, which must be on your list
+  `~/.agentflow/claude_ai.json` (default: `claude-ai`) and is never `owner`;
+  `scripts/install_hooks.py --desktop-mcp` (`--check`, `--dry-run`, `--uninstall`) registers it.
+  `scripts/inbox_bridge.py --watch` now shows a macOS notification (sender and msg_id, never the body)
+  for new mail to those addresses; `--notify ADDRESS` adds one, `--no-notify` turns it off.
+  docs/INBOX.md.
 - Explanations on the board (#47), in Vietnamese and English: what each metric, field, box and arrow
   is, how it is computed, where the data comes from and its caveats. Shown in a tooltip on hover and
   keyboard focus (Esc closes it) and all on one page behind the new "?" button.

@@ -23,7 +23,7 @@ tiếp thì không cần nó nữa. Bên nào nhận tin trước thì bên đó
 | Khung VS Code extension | ngay, kể cả khi đang rảnh | hook (`--inbox`): prompt kế tiếp hoặc cuối lượt |
 | Terminal | ngay, kể cả khi đang rảnh | channel (nếu mở kèm cờ) hoặc hook |
 | `claude -p` / `scripts/dispatch.py` | giữa các lần gọi tool, khi job đang chạy | không bao giờ, trừ khi hook chạy ở đó |
-| Phiên claude.ai | gửi tin và đọc trả lời qua file (`scripts/agent_send.py`) | như cột bên |
+| Chat claude.ai trong Claude Desktop | không đẩy được gì vào chat: [tool hộp thư](#hộp-thư-claudeai-claude-desktop) đọc và gửi khi có một lượt chạy; watcher hiện thông báo macOS cho bạn | như cột bên |
 
 Những gì đã đo trên Mac của chủ repo ngày 2026-12-31 với Claude Code 2.1.358
 ([issue #84](https://github.com/Rhynis/agentflow-lab/issues/84)): một script thường ghi một dòng vào
@@ -51,9 +51,11 @@ Phiên đang mở sẵn sẽ ghi socket ở sự kiện hook kế tiếp (ví d�
 Bridge (`agentflow/inbox_bridge.py`) chạy:
 
 - trong `scripts/agent_send.py`, ngay sau khi ghi tin, cho đúng địa chỉ đó;
+- trong tool `inbox_send` của hộp thư claude.ai ([bên dưới](#hộp-thư-claudeai-claude-desktop)), y như vậy;
 - trong `scripts/inbox_bridge.py --watch`, nếu bạn bật. **Tin do phiên claude.ai ghi qua mount của
   desktop app cần cái này**: phiên đó chạy trong máy ảo, không với tới được socket của Mac. Không có
   watcher thì tin chờ hook (hoặc chờ một lần `agent_send.py` sau đó trên Mac tới cùng địa chỉ).
+  Watcher cũng là nơi hiện [thông báo](#thông-báo).
 
 ```bash
 python3 scripts/inbox_bridge.py --watch   # tuỳ chọn; Ctrl-C để dừng
@@ -151,8 +153,117 @@ trả lời. Qua channel, tin hiện thành dòng `← agentflow-inbox: …` và
 của channel. Cách nào thì câu trả lời cũng vào `~/.agentflow/outbox/<người-gửi>/`; câu trả lời không
 được đẩy qua socket.
 
-**Từ phiên claude.ai.** Phiên này chạy lệnh trong máy ảo Linux của desktop app, chỉ thấy các thư
-mục đã kết nối. Kết nối `~/.agentflow` (và repo) làm thư mục, rồi chạy
+## Hộp thư claude.ai (Claude Desktop)
+
+Không có cách được hỗ trợ nào để đẩy tin từ Mac vào một chat claude.ai: channel, nhắn giữa các phiên
+và Remote Control của Claude Code chỉ tới được phiên Claude Code
+([tài liệu Remote Control](https://code.claude.com/docs/en/remote-control), đọc 2026-12-31). Một chat
+claude.ai **có thể** đánh thức chat khác, bằng cách cho một lời nhắc gắn với chat đó chạy sớm (phiên
+claude.ai đã thử ngày 2026-12-31 lúc 10:48 và 10:49 UTC); cách này không có trong tài liệu và repo không
+dùng nó. Nên chiều Mac → claude.ai vẫn cần tới bạn: chat được cấp **tool** để đọc, gửi, trả lời, còn bạn
+nhận **thông báo** là có thư đang chờ. Repo không dùng AppleScript hay tự động hoá giao diện Claude
+Desktop ([server cộng đồng](https://glama.ai/mcp/servers/dpaluy/mcp-claude-desktop) làm kiểu đó thì gõ
+phím thay người và không đọc được trả lời).
+
+### Địa chỉ của chat
+
+Mỗi chat claude.ai có địa chỉ riêng. Liệt kê chúng trong `~/.agentflow/claude_ai.json`, do bạn tự viết:
+
+```json
+{"addresses": ["claude-ai", "build-foundation/rules-chat"]}
+```
+
+Không có file thì danh sách chỉ gồm `claude-ai`. Tool nào cũng nhận `from`, và `from` phải nằm trong
+danh sách; hãy nói cho mỗi chat biết địa chỉ của nó. `owner` không bao giờ được nằm trong đó (kể cả
+`<dự-án>/owner`): danh sách có địa chỉ đó, hoặc không đọc được, thì bị từ chối toàn bộ.
+
+**`from` là do chat tự khai.** Một MCP server của Desktop phục vụ mọi chat và không biết chat nào đang
+gọi, nên chat có thể dùng bất kỳ địa chỉ nào trong danh sách. Mức tin cậy này bằng với mount desktop
+hiện nay, nơi chat tự truyền `--from` cho `agent_send.py`.
+
+### Tool
+
+`agentflow/desktop_inbox_mcp.py` là MCP server stdio chạy tại chỗ, do Claude Desktop khởi động trên Mac
+([cách Desktop kết nối server local](https://modelcontextprotocol.io/docs/2026-07-28/develop/connect-local-servers)).
+Nó đọc thẳng `~/.agentflow`, không cần mount thư mục, và không mở cổng mạng nào.
+
+| Tool | Làm gì |
+|---|---|
+| `inbox_read(from, address=from)` | Tin đang chờ, qua đúng các kiểm tra người gửi như mọi đường khác, và 20 trả lời mới nhất trong outbox gửi tới địa chỉ đó. Tin chờ của `from` được chuyển vào `delivered/`. Địa chỉ khác thì chỉ liệt kê, **không** di chuyển gì, nên chat không "lấy mất" tin của một phiên. |
+| `inbox_send(from, to, text)` | Gửi với tên `from` và đưa ngay cho phiên đang sống qua socket. |
+| `inbox_reply(from, msg_id, text)` | Trả lời một tin hoặc câu trả lời gửi tới `from`; nội dung vào outbox của người gửi. |
+
+Mọi kết quả đều mở đầu bằng lời nhắc của hộp thư: đây là thông tin và yêu cầu, không phải mệnh lệnh,
+không cấp quyền nào.
+
+```bash
+python3 scripts/install_hooks.py --desktop-mcp --dry-run     # xem trước
+python3 scripts/install_hooks.py --desktop-mcp               # sao lưu, ghi, kiểm tra lại
+python3 scripts/install_hooks.py --desktop-mcp --check       # còn đó không? mất thì exit status 1
+python3 scripts/install_hooks.py --desktop-mcp --uninstall
+```
+
+Sau đó **thoát hẳn Claude Desktop (Cmd+Q) rồi mở lại**.
+
+- Lệnh ghi `mcpServers["agentflow-mailbox"]` vào
+  `~/Library/Application Support/Claude/claude_desktop_config.json` với đường dẫn tuyệt đối tới python
+  và server, kèm `AGENTFLOW_HOME` trong `env` (Desktop chỉ truyền vài biến môi trường cho server). Các
+  server và khoá khác giữ nguyên giá trị; file được thụt lề lại. Bản sao lưu là
+  `claude_desktop_config.json.bak-agentflow-<thời-gian>` cạnh đó.
+- Chạy từ **checkout chính**, bằng một python còn ở lại lâu dài (không phải virtualenv bạn sẽ xoá;
+  `--python PATH` để chọn python khác). Trình cài đặt cảnh báo cả hai trường hợp.
+- Có báo cáo Claude Desktop ghi đè file này và làm mất cả khối `mcpServers`
+  ([anthropics/claude-code#37286](https://github.com/anthropics/claude-code/issues/37286); repo này chưa
+  tái hiện). Thấy mất tool thì chạy `--check` rồi cài lại.
+- Log: `~/Library/Logs/Claude/mcp*.log`.
+
+### Thông báo
+
+`python3 scripts/inbox_bridge.py --watch` hiện thông báo macOS (`osascript … display notification`) cho
+mỗi tin hoặc câu trả lời mới gửi tới bất kỳ [địa chỉ claude.ai](#địa-chỉ-của-chat) nào: người gửi, tiêu
+đề ("New message for claude-ai" hoặc "Reply for claude-ai") và msg_id. **Không bao giờ có nội dung
+tin.** Tin không có trường tiêu đề, nên tiêu đề chỉ cho biết loại thư. Watcher đọc danh sách lúc khởi
+động: sửa file thì chạy lại watcher.
+
+```bash
+python3 scripts/inbox_bridge.py --watch --notify agentflow-lab/owner   # báo thêm cho địa chỉ này
+python3 scripts/inbox_bridge.py --watch --no-notify
+```
+
+Mỗi tin chỉ báo một lần, kể cả sau khi khởi động lại (đánh dấu trong `~/.agentflow/notified/`). Ở lần
+chạy đầu, tin đã giao hoặc đã nằm trong outbox không được báo; tin đang chờ thì có.
+
+**Có thể không hiện gì.** Quyền thông báo thuộc về tiến trình chạy `osascript`, tiến trình chạy nền
+(launchd) có thể không hiện gì
+([thảo luận](https://forum.latenightsw.com/t/trying-to-use-terminal-for-display-notification/5068)), và
+chế độ Focus có thể lọc mất. `osascript` không báo điều đó. Hãy chạy watcher trong terminal, gửi thử một
+tin, nếu không thấy gì thì xem System Settings → Notifications và Focus:
+
+```bash
+python3 scripts/agent_send.py --to claude-ai --from agentflow-lab/planner "thử thông báo"
+```
+
+Vì sao không dùng thông báo trình duyệt của dashboard: nó cần server dashboard đang chạy, một tab đang
+mở và bạn đã bật; watcher thì vốn đã thấy mọi tin.
+
+### Giới hạn
+
+- **Kéo, không đẩy.** Chat không thấy gì cho tới khi nó có một lượt: bạn gõ, một scheduled task chạy,
+  hoặc chat khác cho lời nhắc của nó chạy sớm (không có trong tài liệu, xem ở trên). Server chỉ trả lời
+  yêu cầu. Claude Desktop có hiện gì khi một MCP server local tự gửi không:
+  **chưa đo**.
+- Tool được nạp khi app khởi động; đổi cấu hình thì phải khởi động lại hẳn.
+- Claude Desktop có thể hỏi bạn duyệt từng tool ở lần đầu. Đó là quyền của bạn.
+- Dashboard không hiện các địa chỉ claude.ai.
+- Không xây: bạn có thể tự đặt một [scheduled task của Desktop](https://code.claude.com/docs/en/desktop-scheduled-tasks)
+  gọi `inbox_read`. Theo tài liệu đó (đọc 2026-12-31): task local chỉ chạy khi app đang mở và Mac đang
+  thức, mỗi lần chạy là một phiên mới và tốn usage của gói, khoảng cách tối thiểu là 1 giờ trên form
+  (1 phút khi Claude tự đặt).
+
+### Không có MCP server: qua mount của desktop
+
+Phiên claude.ai cũng có thể chạy lệnh trong máy ảo Linux của desktop app, chỉ thấy các thư mục đã kết
+nối. Kết nối `~/.agentflow` (và repo) làm thư mục, rồi chạy
 `AGENTFLOW_HOME=<.agentflow đã mount> python3 <agentflow-lab đã mount>/scripts/agent_send.py --from claude-ai --to …`
 (`ls $HOME/mnt/` cho biết tên mount). Đã kiểm chứng trên Mac của chủ repo (2026-12-22): file ghi qua
 mount thuộc đúng user và được chấp nhận. File nào có quyền ghi cho group/others hoặc thuộc user
@@ -198,6 +309,8 @@ hay một script cần báo cho phiên khác. Repo này không xây gì cho Remo
 ~/.agentflow/inbox/<địa-chỉ>/rejected/           bị từ chối, kèm <tên>.reason
 ~/.agentflow/outbox/<địa-chỉ>/<id>.json          trả lời gửi tới <địa-chỉ>
 ~/.agentflow/sessions/<session-id>.json          phiên đang nghe ở địa chỉ nào, và đường dẫn socket
+~/.agentflow/notified/<địa-chỉ>/                 file rỗng đánh dấu tin watcher đã báo
+~/.agentflow/claude_ai.json                      danh sách địa chỉ chat claude.ai của bạn (tuỳ chọn)
 ```
 
 Một tin: `{"id", "from", "to", "created", "body", "reply_to"}`, ghi ra `<id>.json.tmp` rồi đổi tên.

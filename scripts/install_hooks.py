@@ -16,6 +16,19 @@ This hook adds one thing: knowing which Claude Code session is WAITING FOR YOUR 
   python scripts/install_hooks.py --cards-tools  # --cards plus an async PreToolUse hook (fresher, costs a
                                                # python start per tool call; off by default)
 
+A separate mode that touches no Claude Code settings: the claude.ai mailbox for Claude Desktop (docs/INBOX.md).
+
+  python3 scripts/install_hooks.py --desktop-mcp              # register agentflow/desktop_inbox_mcp.py
+  python3 scripts/install_hooks.py --desktop-mcp --check      # is it still there? exit status 1 if not
+  python3 scripts/install_hooks.py --desktop-mcp --dry-run    # preview, write nothing
+  python3 scripts/install_hooks.py --desktop-mcp --uninstall  # remove only that entry
+  --python PATH          the python Claude Desktop runs (default: the one running this script)
+  --desktop-config PATH  the configuration file (default: AGENTFLOW_DESKTOP_CONFIG, then
+                         ~/Library/Application Support/Claude/claude_desktop_config.json)
+
+It backs the file up, changes only mcpServers["agentflow-mailbox"] (every other key keeps its value),
+reads the file again to verify, and prints no other server's settings.
+
 Safety:
 - The existing file is always backed up to settings.json.bak-agentflow-<timestamp> before writing.
 - Only hooks marked "agentflow-dashboard" (and, with --inbox, "agentflow-inbox"; with --cards,
@@ -34,11 +47,22 @@ from __future__ import annotations  # Python 3.9: the CI 3.9 leg imports this to
 
 import argparse
 import json
+import os
 import shlex
 import shutil
+import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from agentflow import inbox  # noqa: E402
+
+DESKTOP_NAME = "agentflow-mailbox"
+DESKTOP_SERVER = Path(__file__).resolve().parent.parent / "agentflow" / "desktop_inbox_mcp.py"
+DESKTOP_CONFIG = "Library/Application Support/Claude/claude_desktop_config.json"  # under the home folder
+DESKTOP_LOGS = "~/Library/Logs/Claude/mcp*.log"
 
 MARK = "agentflow-dashboard"
 INBOX_MARK = "agentflow-inbox"
@@ -124,8 +148,119 @@ def apply(
     return out
 
 
-def main(argv: list[str] | None = None) -> None:
-    """Command-line entry point."""
+def desktop_config_path(arg: str | None) -> Path:
+    """Return Claude Desktop's configuration file: --desktop-config, AGENTFLOW_DESKTOP_CONFIG, else its macOS place."""
+    named = arg or os.getenv("AGENTFLOW_DESKTOP_CONFIG")
+    return Path(named).expanduser() if named else Path.home() / DESKTOP_CONFIG
+
+
+def desktop_entry(python: str) -> dict[str, Any]:
+    """Return the mcpServers entry: absolute paths, and AGENTFLOW_HOME because Desktop passes few variables."""
+    return {"command": python, "args": [str(DESKTOP_SERVER)], "env": {"AGENTFLOW_HOME": str(inbox.home().absolute())}}
+
+
+def read_desktop(path: Path) -> dict[str, Any]:
+    """Read the configuration ({} when there is none); raise ValueError when it cannot be merged into."""
+    if not path.exists():
+        return {}
+    config = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(config, dict) or not isinstance(config.get("mcpServers", {}), dict):
+        raise ValueError("it is not a JSON object with an mcpServers object")
+    return config
+
+
+def merge_desktop(config: dict[str, Any], entry: dict[str, Any] | None) -> dict[str, Any]:
+    """Return the configuration with our entry set, or removed when entry is None."""
+    servers = {k: v for k, v in config.get("mcpServers", {}).items() if k != DESKTOP_NAME or entry}
+    if entry:
+        servers[DESKTOP_NAME] = entry
+    out = {**config, "mcpServers": servers}
+    if not servers:
+        del out["mcpServers"]
+    return out
+
+
+def write_desktop(path: Path, config: dict[str, Any]) -> None:
+    """Back the file up, then replace it in one step, keeping its mode (0600 for a new one)."""
+    target = path.resolve()  # a symlinked configuration stays a symlink
+    target.parent.mkdir(parents=True, exist_ok=True)
+    mode = 0o600
+    if target.exists():
+        mode = target.stat().st_mode & 0o777
+        stamp = f"{path.name}.bak-agentflow-{time.strftime('%Y%m%d-%H%M%S')}"
+        backup, n = path.with_name(stamp), 1
+        while backup.exists():
+            backup, n = path.with_name(f"{stamp}-{n}"), n + 1
+        shutil.copy2(target, backup)
+        print(f"Backed up: {backup}")
+    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=f"{target.name}.")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(json.dumps(config, indent=2, ensure_ascii=False) + "\n")
+    os.chmod(tmp, mode)
+    os.replace(tmp, target)
+
+
+def check_desktop(path: Path, config: dict[str, Any]) -> int:
+    """Report whether the entry is still there and its two paths exist; return the exit status."""
+    entry = config.get("mcpServers", {}).get(DESKTOP_NAME)
+    if not entry:
+        print(f"{DESKTOP_NAME} is not in {path}. Install it: python3 {Path(__file__).resolve()} --desktop-mcp")
+        return 1
+    paths = [str(entry.get("command")), *map(str, entry.get("args", []))]
+    missing = [p for p in paths if not Path(p).exists()]
+    if missing:
+        print(f"{DESKTOP_NAME} is in {path}, but these do not exist: {', '.join(missing)}. Install it again.")
+        return 1
+    print(f"{DESKTOP_NAME} is in {path}: {' '.join(paths)}")
+    return 0
+
+
+def change_desktop(path: Path, config: dict[str, Any], entry: dict[str, Any] | None, dry_run: bool) -> int:
+    """Set or remove our entry, verify it by reading the file again, and return the exit status."""
+    if config.get("mcpServers", {}).get(DESKTOP_NAME) == entry:
+        print(f"Nothing to change: {DESKTOP_NAME} is already {'installed in' if entry else 'absent from'} {path}")
+        return 0
+    if dry_run:
+        others = [k for k in config.get("mcpServers", {}) if k != DESKTOP_NAME]
+        action = f"set mcpServers.{DESKTOP_NAME} to\n{json.dumps(entry, indent=2)}" if entry else f"remove {DESKTOP_NAME}"
+        print(f"# Would {action}\n# in {path}; other servers kept: {', '.join(others) or 'none'}")
+        return 0
+    write_desktop(path, merge_desktop(config, entry))
+    if read_desktop(path).get("mcpServers", {}).get(DESKTOP_NAME) != entry:
+        print(f"{path} does not hold the change after writing it: check the file and its backup.")
+        return 1
+    print(f"Verified: {DESKTOP_NAME} is {'installed in' if entry else 'removed from'} {path}")
+    print("Now restart Claude Desktop: quit it completely (Cmd+Q) and open it again.")
+    if entry:
+        print(f"Logs: {DESKTOP_LOGS}. Later, check the entry is still there with --desktop-mcp --check.")
+    return 0
+
+
+def desktop(args: argparse.Namespace) -> int:
+    """Run --desktop-mcp: install, --check or --uninstall the Claude Desktop entry."""
+    path = desktop_config_path(args.desktop_config)
+    try:
+        config = read_desktop(path)
+    except (OSError, ValueError) as exc:
+        print(f"Cannot use {path} ({exc}); nothing was written.")
+        return 1
+    if args.check:
+        return check_desktop(path, config)
+    if args.uninstall:
+        return change_desktop(path, config, None, args.dry_run)
+    python = os.path.abspath(shutil.which(args.python or sys.executable) or args.python)
+    if not os.path.isfile(python):
+        print(f"No python at {python}; nothing was written.")
+        return 1
+    if not args.python and sys.prefix != sys.base_prefix:
+        print(f"Warning: {python} is in a virtual environment; if that is deleted the server stops. See --python.")
+    if ".worktrees" in DESKTOP_SERVER.parts:
+        print(f"Warning: {DESKTOP_SERVER} is in a worktree; install again from the main checkout before it is removed.")
+    return change_desktop(path, config, desktop_entry(python), args.dry_run)
+
+
+def parse(argv: list[str] | None) -> argparse.Namespace:
+    """Parse the command line; refuse flags that do not go together."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--project", help="repo path; omit to install at user level")
     ap.add_argument("--port", type=int, default=4317)
@@ -134,7 +269,23 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--inbox", action="store_true", help="also install the agent inbox hooks (docs/INBOX.md)")
     ap.add_argument("--cards", action="store_true", help="also install the session-card hooks (docs/SESSIONS.md)")
     ap.add_argument("--cards-tools", action="store_true", help="--cards plus an async PreToolUse card hook")
+    ap.add_argument("--desktop-mcp", action="store_true", help="the claude.ai mailbox in Claude Desktop (docs/INBOX.md)")
+    ap.add_argument("--check", action="store_true", help="with --desktop-mcp: is the entry still there?")
+    ap.add_argument("--python", help="with --desktop-mcp: the python Claude Desktop runs")
+    ap.add_argument("--desktop-config", help="with --desktop-mcp: the configuration file")
     args = ap.parse_args(argv)
+    if args.desktop_mcp and (args.project or args.inbox or args.cards or args.cards_tools):
+        ap.error("--desktop-mcp does not go with --project, --inbox, --cards or --cards-tools")
+    if not args.desktop_mcp and (args.check or args.python or args.desktop_config):
+        ap.error("--check, --python and --desktop-config go with --desktop-mcp")
+    return args
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Command-line entry point; returns the exit code."""
+    args = parse(argv)
+    if args.desktop_mcp:
+        return desktop(args)
     cards = CARD_TOOL_EVENTS if args.cards_tools else CARD_EVENTS if args.cards else ()
 
     path = (
@@ -146,7 +297,7 @@ def main(argv: list[str] | None = None) -> None:
     text = json.dumps(apply(settings, args.port, args.uninstall, args.inbox, cards), indent=2, ensure_ascii=False) + "\n"
     if args.dry_run:
         print(f"# Would write {path}\n{text}")
-        return
+        return 0
 
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
@@ -157,7 +308,8 @@ def main(argv: list[str] | None = None) -> None:
     print(("Removed the hook from " if args.uninstall else "Installed the hook in ") + str(path))
     if not args.uninstall:
         print("Open a new Claude Code session for the hook to take effect.")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
