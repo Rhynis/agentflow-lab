@@ -153,7 +153,8 @@ mang nó; trường bị thiếu không bao giờ xoá giá trị thẻ đã bi�
 | `project_dir` | thư mục phiên được mở: `$CLAUDE_PROJECT_DIR` (docs: "thư mục phiên bắt đầu", có cho command hook, không đổi khi `cd`), không có thì giá trị đã lưu, rồi `cwd` đầu tiên trong transcript, cuối cùng là `cwd` | mọi event |
 | `project`, `worktree` | git trong `project_dir`, khi nó đổi (project = tên thư mục checkout, giống cách hộp thư đặt tên); `cd` sau đó (scratchpad, `/tmp`) không bao giờ đổi tên phiên | |
 | `role` | `AGENTFLOW_ROLE` ([INBOX.vi.md](INBOX.vi.md)); hộp thư cũng đặt nó theo địa chỉ | mọi event |
-| `inbox_address`, `inbox_via` | hộp thư (`register()`), `channel` hoặc `hook` | |
+| `inbox_address`, `inbox_via` | hộp thư (`register()`), `channel`, `hook` hoặc `socket` | |
+| `socket` | `$CLAUDE_CODE_MESSAGING_SOCKET`, chỉ đường dẫn, không bao giờ ghi token ([INBOX.vi.md](INBOX.vi.md#giao-qua-socket)); `SessionStart` không có biến này thì xoá | mọi sự kiện |
 | `started`, `updated` | đặt ở lần ghi đầu; làm mới ở mỗi lần ghi | |
 | `cost_usd`, `cost_checked`, `cost_unpriced_tokens` | ước tính quy đổi giá API cho phiên và subagent từ số token trong transcript, ngày của bảng giá, và số token chưa có giá ([COSTS.vi.md](COSTS.vi.md)) | mỗi `Stop` |
 | `ended`, `end_reason` | `SessionEnd` và `reason` của nó (`clear`, `resume`, `logout`, `prompt_input_exit`, `other`); một `SessionStart` sau đó (resume) xoá chúng | |

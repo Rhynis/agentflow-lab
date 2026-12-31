@@ -5,6 +5,8 @@ Fields taken from the input (hooks reference, common input fields; each one only
   session_id, transcript_path, cwd, permission_mode, model, effort.level, context_window.context_window_size
   SessionStart  also `source`: a new start or a resume clears `ended`
   SessionEnd    `reason` -> end_reason, and `ended` is set
+and $CLAUDE_CODE_MESSAGING_SOCKET -> socket (the path only, never the token), which agentflow/inbox_bridge.py
+writes inbox messages to.
 Inside a subagent (`agent_id` present) model, effort and context window belong to the subagent and are
 skipped. Effort falls back to $CLAUDE_EFFORT, which the docs say holds the same level.
 From the transcript tail (SessionStart and UserPromptSubmit while still unknown, every Stop):
@@ -49,6 +51,7 @@ def input_fields(data: Mapping[str, Any], env: Mapping[str, str]) -> dict[str, A
         "effort": _str(effort.get("level")) if isinstance(effort, dict) else None,
         "context_window_size": size if isinstance(size, int) and size > 0 else None,
         "role": _str(env.get("AGENTFLOW_ROLE")),
+        "socket": _str(env.get("CLAUDE_CODE_MESSAGING_SOCKET")),  # the path only: the token is never read
     }
     if data.get("agent_id"):
         for key in SUBAGENT_SKIPS:
@@ -100,7 +103,8 @@ def run(data: Mapping[str, Any], env: Mapping[str, str] | None = None, now: floa
         cost, clear = cost_fields(data, str(sid))
         fields.update(cost)
     elif event == "SessionStart":
-        clear = ("ended", "end_reason")
+        # Claude Code exports the socket before any hook runs, so a start without one has no socket.
+        clear = ("ended", "end_reason") if fields["socket"] else ("ended", "end_reason", "socket")
     elif event == "SessionEnd":
         fields["ended"] = session_card.iso(ts)
         fields["end_reason"] = _str(data.get("reason")) or "other"

@@ -43,6 +43,7 @@ FIELDS = (
     "role",
     "inbox_address",
     "inbox_via",
+    "socket",  # the path of the session's messaging socket (never its token), for agentflow/inbox_bridge.py
     "model",
     "effort",
     "permission_mode",

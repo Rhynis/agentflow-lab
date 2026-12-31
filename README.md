@@ -23,8 +23,8 @@ script that hands work from a planner session to a headless implementer.
   list and a hard deny list (no merging, no force-push, no `rm -rf`), in the background, and
   returns a JSON report that lists every denied permission. See [docs/DISPATCH.md](docs/DISPATCH.md).
 - **Agent inbox.** `scripts/agent_send.py --to Gasbot/planner "…"` drops a message that a running
-  session receives: live in a terminal started with the channel flag, with the next prompt in VS
-  Code (hook). Replies come back through an outbox. See [docs/INBOX.md](docs/INBOX.md).
+  session receives: at once through Claude Code's session socket (card hooks), else with its next
+  prompt (inbox hook). Replies come back through an outbox. See [docs/INBOX.md](docs/INBOX.md).
 - **Session cards.** `install_hooks.py --cards` keeps one small file per Claude Code session in
   `~/.agentflow/sessions/`: model, effort, permission mode, surface, project/role, context %, version,
   open or ended. `python3 scripts/agent_sessions.py --open` lists them; the dashboard shows them.
@@ -113,14 +113,14 @@ skipped test.
 
 ```
 agentflow/            the lab: graph.py, flow.py, llm.py (providers, sessions, tokens), trace.py, fake.py;
-                      inbox.py + inbox_channel.py (agent inbox), session_card.py (session cards),
+                      inbox.py + inbox_bridge.py + inbox_channel.py (agent inbox), session_card.py (session cards),
                       pricing.py + transcripts.py + card_cost.py (cost estimate); stdlib only
 dashboard/server.py   FastAPI app, SSE stream, endpoints
 dashboard/security.py Host/Origin checks and security headers
 dashboard/sessions/   Claude Code and Codex transcript parsers, the file watcher, Markdown export
 dashboard/static/     index.html, css/, js/ (i18n, board, panels, main)
 scripts/              dispatch.py, install_hooks.py, agent_send.py, inbox_hook.py, session_hook.py,
-                      agent_sessions.py, agent_cost.py, simulate_sessions.py
+                      inbox_bridge.py, agent_sessions.py, agent_cost.py, simulate_sessions.py
 run.py                the lab from the terminal
 tests/                pytest
 docs/                 DISPATCH.md, INBOX.md, SESSIONS.md, COSTS.md, adr/, screenshots

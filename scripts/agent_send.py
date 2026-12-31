@@ -7,7 +7,9 @@
 
 An address is 'project/role' (project = the git repository name, e.g. agentflow-lab/planner) or a Claude
 Code session id. --from defaults to AGENTFLOW_FROM, then 'owner'. Messages land in AGENTFLOW_HOME
-(default ~/.agentflow). Stdlib only: any terminal, or the claude.ai session through its desktop link, can run it.
+(default ~/.agentflow). A message to an address a live session holds is also handed to it at once through
+its socket (agentflow/inbox_bridge.py); otherwise it waits.
+Stdlib only: any terminal, or the claude.ai session through its desktop link, can run it.
 """
 
 from __future__ import annotations
@@ -19,7 +21,16 @@ from pathlib import Path
 from typing import IO
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from agentflow import inbox  # noqa: E402
+from agentflow import inbox, inbox_bridge  # noqa: E402
+
+
+def push(address: str) -> None:
+    """Hand the message to a live session at the address now; a failure leaves it pending, not unsent."""
+    try:
+        for msg_id, session_id in inbox_bridge.deliver(address):
+            print(f"Delivered {msg_id} through the socket of session {session_id}")
+    except (OSError, ValueError) as exc:
+        print(f"agent_send: socket delivery failed, the message stays pending: {exc}", file=sys.stderr)
 
 
 def parse(argv: list[str] | None) -> argparse.Namespace:
@@ -54,6 +65,7 @@ def main(argv: list[str] | None = None, stdin: IO[str] = sys.stdin) -> int:
         else:
             path = inbox.send(args.to, body, sender=args.sender)
             print(f"Sent: inbox/{args.to}/{path.name}  ({inbox.counts(args.to)['pending']} pending)")
+            push(args.to)
     except ValueError as exc:
         print(f"agent_send: {exc}", file=sys.stderr)
         return 2

@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -31,6 +32,9 @@ for k in (
     "CLAUDE_CODE_SESSION_ID",
     "CLAUDE_PROJECT_DIR",  # set by Claude Code for hooks; tests must not inherit the developer's
     "CLAUDE_EFFORT",
+    "CLAUDE_CODE_MESSAGING_SOCKET",  # the socket bridge: tests only ever see the fake sockets they make
+    "CLAUDE_CODE_TMPDIR",
+    "XDG_RUNTIME_DIR",
 ):
     os.environ.pop(k, None)
 
@@ -49,6 +53,43 @@ def af_home(tmp_path, monkeypatch):
     home = tmp_path / "af"
     monkeypatch.setenv("AGENTFLOW_HOME", str(home))
     return home
+
+
+@pytest.fixture
+def socket_base(monkeypatch):
+    """A folder that stands for CLAUDE_CODE_TMPDIR, for fake session sockets (tests/bridge_fakes.py).
+
+    From tempfile, not tmp_path: a tmp_path on macOS is longer than the ~104 bytes a Unix socket path may have.
+    """
+    folder = Path(tempfile.mkdtemp(prefix="afb"))
+    monkeypatch.setenv("CLAUDE_CODE_TMPDIR", str(folder))
+    yield folder
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+@pytest.fixture
+def listen(socket_base):
+    """Start fake session sockets; all are closed after the test."""
+    from bridge_fakes import FakeSession
+
+    started = []
+
+    def start(pid=None, **kwargs):
+        started.append(FakeSession(socket_base, pid or os.getpid(), **kwargs))
+        return started[-1]
+
+    yield start
+    for session in started:
+        session.close()
+
+
+@pytest.fixture
+def other_pid():
+    """A second live process, so two sockets can carry different live pids."""
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    yield proc.pid
+    proc.kill()
+    proc.wait()
 
 
 @pytest.fixture
