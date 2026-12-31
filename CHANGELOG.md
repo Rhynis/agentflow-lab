@@ -28,6 +28,12 @@ All notable changes to this project are documented here. The format follows
   subagents whose transcripts were deleted. Archived rows are recounted while their transcripts exist.
 
 ### Added
+- `scripts/agent_status.py` (#91): one command for what waits for the owner (green, non-draft pull
+  requests with no unanswered review comment; `needs-owner` issues), what is running (open session
+  cards) and what is stuck (failed or cancelled checks, unanswered review comments, inbox messages
+  pending 30 minutes or more: address, age and msg_id only). Repositories from `--repo` or
+  `~/.agentflow/status.json`; `--json`. It runs only read commands of `gh` and says "could not check"
+  instead of showing an empty group. docs/SESSIONS.md.
 - A claude.ai mailbox (#89): `agentflow/desktop_inbox_mcp.py` gives a Claude Desktop chat
   `inbox_read`, `inbox_send` and `inbox_reply`. Each takes `from`, which must be on your list
   `~/.agentflow/claude_ai.json` (default: `claude-ai`) and is never `owner`;
