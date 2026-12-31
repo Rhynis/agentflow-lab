@@ -34,6 +34,8 @@ logger = logging.getLogger("agentflow.inbox")
 Message = dict[str, Any]
 
 DEFAULT_ROLE = "implementer"
+CLAUDE_AI = "claude-ai"  # the claude.ai chat's address when there is no CLAUDE_AI_LIST
+CLAUDE_AI_LIST = "claude_ai.json"  # in home(): {"addresses": [...]}, one per claude.ai chat
 MAX_BYTES = 64 * 1024
 SEGMENT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 RESERVED = {"delivered", "rejected"}
@@ -72,6 +74,28 @@ def is_address(address: str | None) -> bool:
     except ValueError:
         return False
     return True
+
+
+def claude_ai_addresses() -> tuple[str, ...]:
+    """Return the addresses of the owner's claude.ai chats: the desktop mailbox's senders, the watcher's notifications.
+
+    Raise ValueError when the list cannot be used, or holds an address that would send as the owner.
+    """
+    path = home() / CLAUDE_AI_LIST
+    try:
+        listed = json.loads(path.read_text(encoding="utf-8"))["addresses"]
+    except FileNotFoundError:
+        return (CLAUDE_AI,)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ValueError(f'{path} is not {{"addresses": [...]}} ({exc!r})') from exc
+    if not isinstance(listed, list) or not listed or not all(isinstance(a, str) for a in listed):
+        raise ValueError(f'{path}: "addresses" is not a list of one or more addresses')
+    addresses = tuple("/".join(parse_address(a)) for a in listed)
+    if any(a.split("/")[-1].lower() == "owner" for a in addresses):
+        raise ValueError(f"{path}: a claude.ai chat never sends as the owner; remove that address")
+    if any(map(is_request_address, addresses)):
+        raise ValueError(f"{path}: <project>/{REQUEST_ROLE} takes job requests, it is not a chat; remove that address")
+    return addresses
 
 
 def ensure_dir(path: Path) -> Path:
@@ -256,13 +280,18 @@ def recover(folder: Path) -> None:
                 settle(taken, delivered=False)
 
 
+def is_request_address(address: str) -> bool:
+    """Tell whether an address is <project>/dispatch, in any case of the letters: it takes job requests, not mail."""
+    parts = parse_address(address)
+    return len(parts) == 2 and parts[1].casefold() == REQUEST_ROLE
+
+
 def pending_files(address: str) -> list[Path]:
     """Return the message files that may be delivered to a session for an address, oldest first.
 
-    None for <project>/dispatch, in any case of the letters: only the request processor reads that folder.
+    None for <project>/dispatch: only the request processor reads that folder.
     """
-    parts = parse_address(address)
-    if len(parts) == 2 and parts[1].casefold() == REQUEST_ROLE:
+    if is_request_address(address):
         return []
     return sorted(inbox_dir(address).glob("*.json"))
 

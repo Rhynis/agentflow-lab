@@ -22,6 +22,7 @@ os.environ["AGENTFLOW_HOME"] = str(_tmp / "agentflow-home")  # agent inbox and h
 os.environ["AGENTFLOW_PRIVATE_HOME"] = str(_tmp / "agentflow-private")  # dispatch requests: never the owner's policy
 os.environ["CLAUDE_SETTINGS_FILE"] = str(_tmp / "claude-settings.json")  # retention note: never ~/.claude/settings.json
 os.environ["AGENTFLOW_MANAGED_SETTINGS_DIR"] = str(_tmp / "managed")  # nor this machine's managed settings
+os.environ["AGENTFLOW_DESKTOP_CONFIG"] = str(_tmp / "claude_desktop_config.json")  # never Claude Desktop's own
 for k in (
     "PLANNER_MODEL",
     "CODER_MODEL",

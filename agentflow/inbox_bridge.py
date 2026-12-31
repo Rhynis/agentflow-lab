@@ -249,8 +249,11 @@ def deliver_all(note: Note = _warn) -> list[tuple[str, str]]:
     return [pair for address in pending_addresses() for pair in deliver(address, note)]
 
 
-def watch(stop: threading.Event, interval: float = POLL_S) -> None:
-    """Deliver whatever appears, until stop is set; each distinct refusal is logged once."""
+def watch(stop: threading.Event, interval: float = POLL_S, each_pass: Callable[[], object] | None = None) -> None:
+    """Deliver whatever appears, until stop is set; each distinct refusal is logged once.
+
+    each_pass runs after every delivery pass: scripts/inbox_bridge.py hands it the owner notification.
+    """
     seen: set[str] = set()
 
     def note_once(text: str) -> None:
@@ -264,5 +267,10 @@ def watch(stop: threading.Event, interval: float = POLL_S) -> None:
                 logger.info("inbox bridge: %s delivered to session %s", msg_id, session_id)
         except Exception:  # noqa: BLE001 - one bad file or folder must never stop the watcher
             logger.exception("inbox bridge pass failed")
+        if each_pass:
+            try:
+                each_pass()
+            except Exception:  # noqa: BLE001 - the same: a failed notification pass must not stop delivery
+                logger.exception("inbox notify pass failed")
         if stop.wait(interval):
             return

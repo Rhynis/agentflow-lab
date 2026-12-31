@@ -111,7 +111,8 @@ kéo đổi một mũi tên, theo dõi một phiên và đổi ngôn ngữ; có 
 
 ```
 agentflow/            lab: graph.py, flow.py, llm.py (provider, phiên, token), trace.py, fake.py
-                      inbox.py + inbox_bridge.py + inbox_channel.py (hộp thư agent), session_card.py (thẻ phiên); chỉ stdlib
+                      inbox.py + inbox_bridge.py + inbox_channel.py (hộp thư agent), desktop_inbox_mcp.py +
+                      inbox_notify.py (hộp thư claude.ai), session_card.py (thẻ phiên); chỉ stdlib
 dashboard/server.py   app FastAPI, luồng SSE, các endpoint
 dashboard/security.py kiểm tra Host/Origin và security header
 dashboard/sessions/   bộ đọc transcript Claude Code và Codex, watcher, xuất Markdown

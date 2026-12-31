@@ -140,7 +140,7 @@ def test_watch_survives_a_failing_pass(af_home, monkeypatch, caplog):
 def test_cli_watch_stops_on_ctrl_c(af_home, monkeypatch):
     seen = []
 
-    def interrupted(stop, interval):
+    def interrupted(stop, interval, each_pass=None):
         seen.append(interval)
         raise KeyboardInterrupt
 

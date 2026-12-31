@@ -23,6 +23,14 @@ All notable changes to this project are documented here. The format follows
   subagents whose transcripts were deleted. Archived rows are recounted while their transcripts exist.
 
 ### Added
+- A claude.ai mailbox (#89): `agentflow/desktop_inbox_mcp.py` gives a Claude Desktop chat
+  `inbox_read`, `inbox_send` and `inbox_reply`. Each takes `from`, which must be on your list
+  `~/.agentflow/claude_ai.json` (default: `claude-ai`) and is never `owner`;
+  `scripts/install_hooks.py --desktop-mcp` (`--check`, `--dry-run`, `--uninstall`) registers it.
+  `scripts/inbox_bridge.py --watch` now shows a macOS notification (sender and msg_id, never the body)
+  for new mail to those addresses; `--notify ADDRESS` adds one, `--no-notify` turns it off.
+  The tools treat `<project>/dispatch` as what it is, not a mailbox: `inbox_send` takes only a request's
+  JSON body for it, and it cannot be read or replied to. docs/INBOX.md.
 - Requests for new headless jobs (#90): a JSON message to `<project>/dispatch` is checked against an owner-only
   policy (none means off) and waits until the owner approves it at a terminal with `scripts/dispatch_requests.py`;
   there is no automatic approval. Approval creates the worktree and calls `dispatch.py --cwd … --detach` without
