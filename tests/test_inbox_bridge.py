@@ -217,13 +217,14 @@ def test_an_unsafe_file_is_rejected_only_when_there_is_a_recipient(af_home, list
 
 
 # ------------------------------------------------------------------ choosing among cards
-def test_two_cards_with_one_address_the_most_recently_updated_wins(af_home, listen, other_pid):
+def test_two_live_cards_with_one_address_neither_is_picked(af_home, listen, other_pid):
+    """Before #92 the most recently updated one got the message: a guess."""
     old, new = listen(), listen(other_pid)
     card("old", old.path, ago=1)
     card("new", new.path)
     inbox.send(ADDRESS, "hi", sender="owner")
-    assert [sid for _, sid in inbox_bridge.deliver(ADDRESS)] == ["new"]
-    assert len(new.messages()) == 1 and old.messages() == []
+    assert inbox_bridge.deliver(ADDRESS) == [] and pending() == 1 and not claims()
+    assert new.messages() == [] and old.messages() == []
 
 
 def test_the_next_card_is_used_when_the_newest_socket_is_gone(af_home, listen):

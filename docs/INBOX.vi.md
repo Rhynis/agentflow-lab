@@ -8,10 +8,14 @@ file JSON trong `~/.agentflow` (đổi chỗ bằng `AGENTFLOW_HOME`). Không m�
 
 ## Thứ tự giao tin
 
-1. **Socket.** Nếu có phiên đang sống ở địa chỉ đó, tin được ghi vào socket nhắn tin của phiên
+1. **Socket.** Nếu có đúng một phiên đang sống ở địa chỉ đó, tin được ghi vào socket nhắn tin của phiên
    ([bên dưới](#giao-qua-socket)). Không cần cờ channel.
-2. **Hook (dự phòng).** Nếu không, tin nằm chờ, và hook đưa nó cho phiên kế tiếp ở địa chỉ đó, cùng
-   prompt kế tiếp hoặc khi lượt của phiên kết thúc.
+2. **Hook (dự phòng).** Nếu không, kể cả khi [nhiều phiên dùng chung địa chỉ](#địa-chỉ), tin nằm chờ,
+   và hook đưa nó cho phiên kế tiếp ở địa chỉ đó, cùng prompt kế tiếp hoặc khi lượt của phiên kết
+   thúc.
+
+Phiên headless (`claude -p`) không bao giờ nhận tin gửi tới địa chỉ vai trò nào ngoài
+[vai trò của job](#địa-chỉ), bằng cả hai đường. Session id của nó thì luôn dùng được.
 
 Channel (`agentflow/inbox_channel.py`) vẫn chạy trong terminal mở kèm cờ, nhưng muốn nhận tin trực
 tiếp thì không cần nó nữa. Bên nào nhận tin trước thì bên đó giao.
@@ -62,11 +66,12 @@ python3 scripts/inbox_bridge.py --watch   # tuỳ chọn; Ctrl-C để dừng
 python3 scripts/inbox_bridge.py           # chạy một lượt ngay
 ```
 
-**Phiên nào nhận.** Bỏ qua các phiên đã kết thúc. Trong các phiên còn lại ở địa chỉ đó, phiên có card
-cập nhật gần nhất được chọn: đó là phiên vừa làm việc gần nhất. Phiên im hơn 12 giờ ("stale" trên
-dashboard) vẫn được tính nếu socket còn sống. Nếu socket đó không qua được kiểm tra hoặc không có ai
-nghe, bridge thử card kế tiếp và ghi log lý do. Một socket được nhiều card ghi lại thì thuộc về card
-cập nhật gần nhất.
+**Phiên nào nhận.** Bỏ qua các phiên đã kết thúc, và bỏ qua phiên headless với địa chỉ vai trò không
+phải [vai trò của job](#địa-chỉ). Phiên được coi là đang sống khi socket của nó qua được các kiểm tra
+bên dưới và nhận kết nối; phiên im hơn 12 giờ ("stale" trên dashboard) vẫn được tính. Socket không đạt
+thì bỏ qua và ghi log lý do. Một socket được nhiều card ghi lại thì thuộc về card cập nhật gần nhất.
+**Địa chỉ có một phiên đang sống thì phiên đó nhận. Có nhiều phiên thì bridge không đoán:** tin nằm chờ
+hook, và log ghi tên các phiên. Phiên không có socket không được tính ở đây.
 
 **Kiểm tra trước khi ghi.** Đường dẫn phải là `<gốc>/cc-socks[-<uid>]/<pid>.sock`, với `<gốc>` là
 `/tmp`, `/private/tmp`, `/run/user/<uid>`, hoặc `CLAUDE_CODE_TMPDIR` / `XDG_RUNTIME_DIR` mà **bridge**
@@ -91,10 +96,23 @@ tin trong `delivered/` mà Claude chưa từng thấy. Không thấy trả lời
 Địa chỉ **phân biệt chữ hoa, chữ thường**: `gasbot/planner` là một hộp thư khác với
 `Gasbot/planner`, tin gửi vào đó sẽ nằm chờ mãi. Dashboard hiện đúng địa chỉ của từng phiên.
 
-**Nhiều phiên có thể dùng chung một địa chỉ.** Mọi implementer trong một repository đều là
-`<dự-án>/implementer` nếu không đặt vai trò, nên hai implementer cùng repo nghe chung một hộp thư.
-Phiên nào nhận trước thì được tin, phiên kia không thấy tin đó. Muốn nhắn đúng một phiên, gửi tới
-session id của phiên đó (xem trên dashboard), hoặc đặt cho mỗi phiên một vai trò riêng.
+**Nhiều phiên có thể dùng chung một địa chỉ.** Mọi phiên trong một repository đều là
+`<dự-án>/implementer` nếu không đặt vai trò: khung VS Code không có `AGENTFLOW_ROLE`, một tab mở thêm,
+một implementer thứ hai. Khi đó bridge không tự giao tin nào, còn hook đưa mỗi tin cho phiên nào gửi
+prompt hoặc kết thúc lượt trước. Muốn nhắn đúng một phiên, **gửi tới session id** của phiên đó (xem
+trên dashboard), hoặc **đặt cho mỗi phiên tương tác một vai trò riêng** bằng `AGENTFLOW_ROLE`
+([cách đặt](#cài-đặt)). `python3 scripts/agent_sessions.py --open` đánh dấu `(shared)` cho các địa chỉ
+như vậy.
+
+**Job có vai trò riêng.** `scripts/dispatch.py` khởi động mỗi job với
+`AGENTFLOW_ROLE=job-<tên hand-off>`, nên job làm theo `handoff-89.txt` trong repository này là
+`agentflow-lab/job-handoff-89`, còn `handoff-89-fix.txt` cho ra `agentflow-lab/job-handoff-89-fix`.
+Ký tự không an toàn cho tên thư mục được đổi thành `-`. Report của job ghi lại vai trò.
+
+**Phiên headless.** `dispatch.py` còn đặt `AGENTFLOW_HEADLESS=1`, và card ghi lại cờ này. Phiên
+`claude -p` bạn tự chạy không có cờ; nó được nhận ra qua `entrypoint` trong transcript (surface `sdk`,
+gồm cả phiên Agent SDK). Khi transcript chưa có dòng nào, phiên đó vẫn trông như phiên tương tác: hook
+có thể đưa tin theo vai trò cho prompt đầu tiên của nó.
 
 Danh sách phiên trên dashboard hiện địa chỉ của từng phiên cùng số tin chờ, đã giao và bị từ chối
 (không bao giờ hiện nội dung tin).

@@ -8,6 +8,8 @@ Each delivered message is moved to delivered/ first: the rename is the claim, so
 this hook never deliver the same message twice. Stdlib only; with an empty inbox it prints nothing.
 The address is named after the folder the session started in ($CLAUDE_PROJECT_DIR, see
 agentflow.session_card.project_dir), never the current cwd, so a `cd` does not move the inbox.
+A headless session gets mail for its role address only at a job role, and always its session id's mail
+(agentflow/headless.py).
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from pathlib import Path
 from typing import IO, Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from agentflow import inbox, session_card  # noqa: E402
+from agentflow import headless, inbox, session_card  # noqa: E402
 
 
 def run(data: dict[str, Any]) -> dict[str, Any] | None:
@@ -30,7 +32,9 @@ def run(data: dict[str, Any]) -> dict[str, Any] | None:
     sid = data.get("session_id")
     card = session_card.read(str(sid)) or {} if inbox.is_address(sid) else {}
     address = inbox.session_address(session_card.project_dir(data, os.environ, card) or os.getcwd())
-    msgs = inbox.claim_pending(address)
+    transcript = data.get("transcript_path") or card.get("transcript_path")
+    unattended = headless.flagged(os.environ) or headless.is_headless({**card, "transcript_path": transcript})
+    msgs = inbox.claim_pending(address) if headless.takes_role_mail(address, unattended) else []
     if inbox.is_address(sid):
         inbox.register(str(sid), address, via="hook")
         msgs += inbox.claim_pending(str(sid))

@@ -6,6 +6,7 @@ records the two variables dispatch.py sets.
 
 import json
 import logging
+import os
 import time
 from pathlib import Path
 
@@ -204,14 +205,14 @@ def listing(capsys, *argv):
 
 
 def test_agent_sessions_marks_shared_addresses(git_repo, af_home, listen, other_pid, capsys):
-    one, _two = two_interactive(git_repo, listen, other_pid)
-    start(git_repo, "job-sid", one, env=JOB_ENV)  # the newest card of a socket is the session on it
-    assert listing(capsys).count("(shared)") == 0
-    start(git_repo, "three", one)
-    out = listing(capsys)
-    assert out.count("proj/implementer (shared)") == 2
+    one, job_socket, two = listen(), listen(folder=f"cc-socks-{os.getuid()}"), listen(other_pid)
+    start(git_repo, "one", one)
+    start(git_repo, "job-sid", job_socket, env=JOB_ENV)
+    assert "(shared)" not in listing(capsys)
+    start(git_repo, "two", two)
+    assert listing(capsys).count("proj/implementer (shared)") == 2
     marked = {c["session_id"]: c["shared_address"] for c in json.loads(listing(capsys, "--json"))}
-    assert marked == {"one": False, "two": True, "job-sid": False, "three": True}
+    assert marked == {"one": True, "two": True, "job-sid": False}
 
 
 def test_sessions_without_a_socket_share_an_address_while_open(af_home, capsys):
@@ -222,6 +223,13 @@ def test_sessions_without_a_socket_share_an_address_while_open(af_home, capsys):
     session_card.update("headless", project="proj", role="planner", surface="sdk")
     out = listing(capsys)
     assert out.count("proj/planner (shared)") == 2
+
+
+def test_sockets_of_a_machine_that_is_not_here_are_judged_by_the_card(af_home, tmp_path, capsys):
+    """The claude.ai session's VM reads the cards but has none of the Mac's socket folders."""
+    for sid in ("a", "b"):
+        card(sid, tmp_path / "gone" / f"{sid}.sock", project="proj")
+    assert listing(capsys).count("proj/implementer (shared)") == 2
 
 
 def test_one_session_is_not_shared_with_an_ended_one(af_home, listen, capsys):

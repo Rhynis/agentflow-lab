@@ -21,6 +21,8 @@ Permissions (--permission-prompts none): anything that is neither in the allow l
 Denials are listed in "permission_denials" so the planner knows. Edit scripts/dispatch.config.json
 (created on first run). Never allowed: merging PRs, force-pushing, reset --hard, rm -rf. You keep merge rights.
 
+Each job has its own inbox role, job-<handoff name>, and is marked headless (agentflow/headless.py).
+
 --cwd must be a linked worktree on its own branch (agentflow/cwd_guard.py); anything else prints
 {"status": "refused", ...} and exits 1. --allow-main-checkout is for repos without worktrees.
 """
@@ -40,6 +42,7 @@ from typing import IO, Any, NoReturn
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+from agentflow import headless  # noqa: E402
 from agentflow.claude_bin import find_claude  # noqa: E402
 from agentflow.cwd_guard import refusal  # noqa: E402
 
@@ -77,6 +80,11 @@ class Job:
     def stream_path(self) -> Path:
         """Raw stream-json output of the implementer."""
         return self.report_path.with_suffix(".stream.jsonl")
+
+    @property
+    def role(self) -> str:
+        """Inbox role of this job alone, so mail meant for another session does not reach it."""
+        return headless.job_role(self.handoff.stem)
 
     def command(self) -> list[str]:
         """Return the `claude -p` command line."""
@@ -281,12 +289,12 @@ def run(job: Job) -> dict[str, Any]:
         sys.exit(f"Another dispatch is running in {job.cwd} (delete {lock} if you are sure it stopped).")
     lock.write_text(str(os.getpid()))
     t0 = time.time()
-    log(f"{job.model}/{job.effort}  {job.cwd}  {job.handoff.name}" + (f"  resume {job.resume[:8]}" if job.resume else ""))
+    log(f"{job.role}  {job.model}/{job.effort}  {job.cwd}" + (f"  resume {job.resume[:8]}" if job.resume else ""))
+    env = {**os.environ, **headless.job_env(job.role)}
+    pipes: dict[str, Any] = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True}
     try:
         with (
-            subprocess.Popen(
-                job.command(), cwd=job.cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True
-            ) as proc,
+            subprocess.Popen(job.command(), cwd=job.cwd, env=env, start_new_session=True, **pipes) as proc,
             job.stream_path.open("w") as raw,
         ):
             got = _consume(job, proc.stdout or iter(()), raw, proc)
@@ -306,6 +314,7 @@ def run(job: Job) -> dict[str, Any]:
         "duration_s": round(time.time() - t0, 1),
         "handoff": str(job.handoff),
         "cwd": str(job.cwd),
+        "role": job.role,
         "stream_log": str(job.stream_path),
         "report_path": str(job.report_path),
         **({"allow_main_checkout": True} if job.allow_main_checkout else {}),
@@ -373,7 +382,7 @@ def main(argv: list[str] | None = None) -> None:
         refuse(job, why, args.dry_run)
     if args.dry_run:
         used = {"allow_main_checkout": True} if job.allow_main_checkout else {}
-        print(json.dumps({"cwd": str(job.cwd), **used, "cmd": job.command()}, indent=2))
+        print(json.dumps({"cwd": str(job.cwd), **used, "role": job.role, "cmd": job.command()}, indent=2))
         return
     if args.detach:
         print(json.dumps(detach(job), ensure_ascii=False))

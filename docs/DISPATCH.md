@@ -80,6 +80,14 @@ And let the planner run the script without asking each time, in the repo's `.cla
 
 Every denial is listed in the report's `permission_denials`, so the planner sees it instead of it failing silently.
 
+### The job's inbox address
+
+Each job gets `AGENTFLOW_ROLE=job-<hand-off name>` and `AGENTFLOW_HEADLESS=1` in its environment, whatever
+role the dispatching session has. `handoff-89.txt` in `agentflow-lab` listens at
+`agentflow-lab/job-handoff-89`; a fix round with `handoff-89-fix.txt` at `agentflow-lab/job-handoff-89-fix`.
+The report has the `role`, and so has `--dry-run`. Mail for `<project>/implementer` or another
+interactive role never reaches the job: use its job address or its session id ([INBOX.md](INBOX.md#addresses)).
+
 ## 4. On the dashboard
 
 Headless sessions write transcripts too, so they appear on the board under the planner that dispatched them, joined

@@ -40,6 +40,7 @@ FIELDS = (
     "worktree",
     "branch",
     "surface",
+    "headless",  # True for a job dispatch.py started (agentflow/headless.py)
     "role",
     "inbox_address",
     "inbox_via",

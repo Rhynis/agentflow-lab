@@ -2,7 +2,9 @@
 
 A session card records the socket its session listens on (scripts/session_hook.py, from
 $CLAUDE_CODE_MESSAGING_SOCKET). For each pending message of an address, one JSON line is written to
-the socket of a session at that address:
+the socket of the session at that address. When several live sessions share a role address, none gets
+it: the message stays pending for the inbox hook. A headless session gets role mail only at a job
+role (agentflow/headless.py). The line:
 
   {"type": "user", "message": {"role": "user", "content": <the same text the inbox hook adds>}}
 
@@ -27,10 +29,10 @@ import stat
 import subprocess
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from agentflow import inbox, session_card
+from agentflow import headless, inbox, session_card
 
 logger = logging.getLogger("agentflow.inbox_bridge")
 
@@ -122,7 +124,12 @@ def socket_problem(card: session_card.Card) -> str | None:
 
 
 def card_address(card: session_card.Card) -> str | None:
-    """Return the project/role address of a card: the inbox's record, else its project and role."""
+    """Return the project/role address of a card: the inbox's record, else its project and role.
+
+    A job's role comes first: after a fix round the recorded address can still be the earlier round's.
+    """
+    if card["project"] and headless.is_job_role(card["role"]):
+        return f"{card['project']}/{card['role']}"
     if card["inbox_address"]:
         return str(card["inbox_address"])
     if card["project"]:
@@ -130,24 +137,61 @@ def card_address(card: session_card.Card) -> str | None:
     return None
 
 
-def candidates(address: str) -> list[session_card.Card]:
-    """Return the sessions listening on an address that have a socket, most recently updated first.
+def _current_cards() -> Iterator[session_card.Card]:
+    """Yield the cards that have not ended, newest first; of those that record one socket, only the newest.
 
-    Ended cards are left out; a card only quiet ("stale") is kept, because waking an idle session is
-    the point and the socket checks tell whether it is alive. One socket is one process, so it belongs
-    to the most recently updated card that records it: after /clear, or a pid reused after a crash,
-    an older card never receives through it.
+    One socket is one process, so it belongs to the most recently updated card that records it: after
+    /clear, or a pid reused after a crash, an older card never receives through it.
     """
     taken: set[str] = set()
-    found = []
     for card in session_card.list_cards():
         path = card.get("socket")
-        if not isinstance(path, str) or not path or card.get("ended") or path in taken:
+        if card.get("ended") or (path and str(path) in taken):
             continue
-        taken.add(path)
-        if address in (card["session_id"], card_address(card)):
-            found.append(card)
-    return found
+        if path:
+            taken.add(str(path))
+        yield card
+
+
+def _takes(card: session_card.Card, address: str) -> bool:
+    """Tell whether a card's session may receive mail sent to an address (its id, or its role address)."""
+    if address == card["session_id"]:
+        return True
+    return address == card_address(card) and headless.takes_role_mail(address, headless.is_headless(card))
+
+
+def candidates(address: str) -> list[session_card.Card]:
+    """Return the sessions with a socket that may receive mail at an address, most recently updated first.
+
+    A card only quiet ("stale") is kept, because waking an idle session is the point and the socket
+    checks tell whether it is alive.
+    """
+    return [c for c in _current_cards() if isinstance(c.get("socket"), str) and c["socket"] and _takes(c, address)]
+
+
+def _live(card: session_card.Card, now: float) -> bool:
+    """Tell whether a session can be reached: by its socket checks, else by its card being open.
+
+    The card decides when there is no socket (the hook can still reach the session), or when this machine
+    has no such folder: a reader that only has ~/.agentflow, such as the claude.ai session's VM.
+    """
+    path = card.get("socket")
+    if path and os.path.isdir(os.path.dirname(str(path))):
+        return socket_problem(card) is None
+    return session_card.state(card, now) == "open"
+
+
+def shared_sessions(now: float) -> dict[str, str]:
+    """Return {session id: address} for the live sessions that share a role address with another one.
+
+    Nothing is connected to, so a socket file that nobody listens on still counts here.
+    """
+    live: dict[str, list[str]] = {}
+    for card in _current_cards():
+        address = card_address(card)
+        if address and _takes(card, address) and _live(card, now):
+            live.setdefault(address, []).append(str(card["session_id"]))
+    return {sid: address for address, sids in live.items() if len(sids) > 1 for sid in sids}
 
 
 def _connect(path: str) -> socket.socket:
@@ -162,15 +206,30 @@ def _connect(path: str) -> socket.socket:
 
 
 def open_recipient(address: str, note: Note = _warn) -> tuple[session_card.Card, socket.socket] | None:
-    """Connect to the most recently updated session of an address whose socket passes the checks."""
+    """Connect to the one live session of an address; None when there is none, or more than one.
+
+    Live: the socket passes the checks and accepts a connection. The bridge does not guess between
+    sessions that share a role: the message stays pending for the inbox hook.
+    """
+    live: list[tuple[session_card.Card, socket.socket]] = []
     for card in candidates(address):
         problem = socket_problem(card)
         if problem is None:
             try:
-                return card, _connect(card["socket"])
+                live.append((card, _connect(card["socket"])))
+                continue
             except OSError as exc:
                 problem = f"cannot connect ({exc})"
         note(f"inbox bridge: not using session {card['session_id']} for {address}: {problem}")
+    if len(live) < 2:
+        return live[0] if live else None
+    for _, conn in live:
+        conn.close()
+    names = ", ".join(sorted(str(card["session_id"]) for card, _ in live))
+    note(
+        f"inbox bridge: {address} is shared by {len(live)} live sessions ({names}): not guessing, its messages stay "
+        "pending for the inbox hook; send to a session id, or give each session its own AGENTFLOW_ROLE"
+    )
     return None
 
 

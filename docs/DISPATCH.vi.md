@@ -57,6 +57,14 @@ Phải dùng `--detach` vì tool Bash của Claude Code có giới hạn thời 
 
 Mọi lần bị từ chối nằm trong `permission_denials` của report để planner biết.
 
+### Địa chỉ hộp thư của job
+
+Mỗi job nhận `AGENTFLOW_ROLE=job-<tên hand-off>` và `AGENTFLOW_HEADLESS=1` trong môi trường, bất kể vai trò
+của phiên đã dispatch. `handoff-89.txt` trong `agentflow-lab` nghe ở `agentflow-lab/job-handoff-89`; lượt
+sửa với `handoff-89-fix.txt` ở `agentflow-lab/job-handoff-89-fix`. Report có trường `role`, `--dry-run`
+cũng in ra. Tin gửi tới `<dự-án>/implementer` hay một vai trò tương tác khác không bao giờ tới job: dùng
+địa chỉ job hoặc session id của nó ([INBOX.vi.md](INBOX.vi.md#địa-chỉ)).
+
 ## 4. Cho phiên khác xin mở job
 
 Một phiên khác (ví dụ chat claude.ai) có thể xin máy Mac mở một implementer headless. **Yêu cầu không bao giờ tự chạy

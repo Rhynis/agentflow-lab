@@ -10,6 +10,8 @@ One line per session:  id8  surface  project/role  model  effort  mode  ctx%  la
 "-" marks a field the card does not know yet. "stale": not ended, but no update for 12 h
 (session_card.STALE_AFTER_S), so the session most likely closed without SessionEnd. Cards live in ~/.agentflow/sessions (AGENTFLOW_HOME moves
 it), so anything that can read that folder sees the same picture, without ~/.claude or a network port.
+"(shared)" after an address: several live sessions take mail there, so send to a session id instead
+(docs/INBOX.md); --json has it as "shared_address".
 
 With --since or --until the list comes from ~/.agentflow/history.sqlite3 (agentflow/history.py), which the
 dashboard writes: Claude Code and Codex sessions, also those whose transcripts are gone. One line per
@@ -29,7 +31,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from agentflow import history, session_card, transcripts  # noqa: E402
+from agentflow import history, inbox_bridge, session_card, transcripts  # noqa: E402
 
 MINUTE, HOUR, DAY = 60, 3600, 86400
 
@@ -46,9 +48,9 @@ def age(card: dict[str, Any], now: float) -> str:
     return f"{secs}s ago"
 
 
-def line(card: dict[str, Any], now: float) -> str:
-    """Render one card as a single line."""
-    who = f"{card.get('project') or '?'}/{card.get('role') or '-'}"
+def line(card: dict[str, Any], now: float, shared: str | None = None) -> str:
+    """Render one card as a single line; shared is the role address it shares with another live session."""
+    who = f"{shared} (shared)" if shared else f"{card.get('project') or '?'}/{card.get('role') or '-'}"
     pct = card.get("context_used_pct")
     state = session_card.state(card, now)
     if state == "ended":
@@ -145,14 +147,16 @@ def main(argv: list[str] | None = None, now: float | None = None) -> int:
             ap.error(f"cannot read {history.db_path()}: {exc}")
     ts = time.time() if now is None else now
     cards = select(session_card.list_cards(), args.project, args.open, ts)
+    shared = inbox_bridge.shared_sessions(ts)  # from every card, whatever the filters show
     if args.json:
-        print(json.dumps([{**c, "state": session_card.state(c, ts)} for c in cards], indent=2, ensure_ascii=False))
+        rows = [{**c, "state": session_card.state(c, ts), "shared_address": c["session_id"] in shared} for c in cards]
+        print(json.dumps(rows, indent=2, ensure_ascii=False))
         return 0
     if not cards:
         print(f"No session cards in {session_card.sessions_dir()} (install them: python3 scripts/install_hooks.py --cards)")
         return 0
     for card in cards:
-        print(line(card, ts))
+        print(line(card, ts, shared.get(card["session_id"])))
     return 0
 
 
