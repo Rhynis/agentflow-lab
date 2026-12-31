@@ -16,10 +16,13 @@ file JSON trong `~/.agentflow` (đổi chỗ bằng `AGENTFLOW_HOME`). Không m�
 | Phiên claude.ai | gửi tin và đọc trả lời qua file | `scripts/agent_send.py` |
 
 Đường hook trong khung VS Code đã được kiểm chứng trên Mac của chủ repo (2026-12-22): tin đang chờ
-tới cùng prompt kế tiếp. VS Code extension có nạp được development channel hay không thì **tài
-liệu không nói và chưa được kiểm chứng**; [ADR 6](adr/0006-agent-inbox.md) ghi ở bước 5. Trước khi
-có kết quả, hook là đường đi cho VS Code. Một khung VS Code đang rảnh sẽ không bị đánh thức bởi
-tin nhắn.
+tới cùng prompt kế tiếp. Khung VS Code tiếp tục dùng hook, còn **muốn nhận tin trực tiếp thì phải
+dùng phiên terminal**. Đừng ép cờ development channel vào khung VS Code bằng
+`claudeCode.claudeProcessWrapper`: các báo cáo công khai cho biết khi đó khung không hiện gì, trong
+khi theo code của repo, channel server vẫn chuyển tin vào `delivered/`. Việc này chưa được chạy thử
+trên Mac của chủ repo; nguồn và lý do ở
+[ADR 6](adr/0006-agent-inbox.md#step-5-not-pursued-2026-12-31). Một khung VS Code đang rảnh sẽ
+không bị đánh thức bởi tin nhắn.
 
 ## Địa chỉ
 
