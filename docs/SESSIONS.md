@@ -153,7 +153,8 @@ event carries it; a missing field never erases what the card already knows.
 | `project_dir` | the folder the session started in: `$CLAUDE_PROJECT_DIR` (docs: "the directory the session started in", set for command hooks, unchanged by `cd`), else the stored value, else the first `cwd` in the transcript, else `cwd` | every event |
 | `project`, `worktree` | git in `project_dir`, when it changes (project = checkout folder name, as the inbox names it); a later `cd` (a scratchpad, `/tmp`) never renames the session | |
 | `role` | `AGENTFLOW_ROLE` ([INBOX.md](INBOX.md)); the inbox also sets it from its address | every event |
-| `inbox_address`, `inbox_via` | the inbox (`register()`), `channel` or `hook` | |
+| `inbox_address`, `inbox_via` | the inbox (`register()`), `channel`, `hook` or `socket` | |
+| `socket` | `$CLAUDE_CODE_MESSAGING_SOCKET`, the path only, never the token ([INBOX.md](INBOX.md#socket-delivery)); a `SessionStart` without it clears it | every event |
 | `started`, `updated` | set on the first write; refreshed on every write | |
 | `cost_usd`, `cost_checked`, `cost_unpriced_tokens` | API-equivalent estimate for the session and its subagents from the transcript token counts, the date of the prices, and tokens with no price ([COSTS.md](COSTS.md)) | every `Stop` |
 | `ended`, `end_reason` | `SessionEnd` and its `reason` (`clear`, `resume`, `logout`, `prompt_input_exit`, `other`); a later `SessionStart` (resume) clears them | |

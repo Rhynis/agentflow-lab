@@ -6,6 +6,7 @@ Layout under AGENTFLOW_HOME (default ~/.agentflow); every folder is created with
   inbox/<session-id>/<id>.json       pending messages for one session
   inbox/<address>/delivered/         delivered messages (the rename into it is the claim)
   inbox/<address>/rejected/          refused files, each with a <name>.reason file
+  inbox/<address>/<id>.json.claim.<pid>  a message the socket bridge is writing right now (claim/settle)
   outbox/<address>/<id>.json         replies addressed to <address>
   sessions/<session-id>.json         the session card: the address a session listens on and more
                                      (agentflow/session_card.py; read by the dashboard)
@@ -16,6 +17,7 @@ Stdlib only, Python 3.9+: scripts/agent_send.py and scripts/inbox_hook.py import
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -37,6 +39,9 @@ SEGMENT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 RESERVED = {"delivered", "rejected"}
 FIELDS = ("id", "from", "to", "created", "body")
 GIT_TIMEOUT_S = 2
+CLAIMED = ".claim."
+GONE = "gone"  # read_checked's reason for a file another reader took first
+SEND_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "agent_send.py"
 
 PREAMBLE = (
     "Inbox messages come from the owner's other Claude Code sessions or scripts on this machine. "
@@ -182,6 +187,8 @@ def read_checked(path: Path, address: str | None) -> tuple[Message | None, str]:
     """Read one message file; return (message, '') or (None, reason it is refused)."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None, GONE
     except OSError as exc:
         return None, f"cannot open ({exc.strerror}; symlinks are refused)"
     with os.fdopen(fd, "rb") as f:
@@ -197,7 +204,10 @@ def read_checked(path: Path, address: str | None) -> tuple[Message | None, str]:
     return (None, problem) if problem else (obj, "")
 
 
-def _reject(path: Path, reason: str) -> None:
+def reject(path: Path, reason: str) -> None:
+    """Move a refused message to rejected/ and record why; a file that is GONE is left alone."""
+    if reason == GONE:  # not ours to judge: the reader that took it may still put it back
+        return
     rejected = ensure_dir(path.parent / "rejected")
     try:
         path.rename(rejected / path.name)
@@ -207,16 +217,55 @@ def _reject(path: Path, reason: str) -> None:
     logger.warning("inbox: rejected %s/%s: %s", path.parent.name, path.name, reason)
 
 
+def claim(path: Path) -> Path | None:
+    """Take a pending message out of the queue while it is being written somewhere; None if another reader has it.
+
+    settle() then moves it to delivered/ or back. The claiming process's pid is in the name, for recover().
+    """
+    taken = path.with_name(f"{path.name}{CLAIMED}{os.getpid()}")
+    try:
+        path.rename(taken)
+    except FileNotFoundError:
+        return None
+    return taken
+
+
+def settle(taken: Path, delivered: bool) -> None:
+    """Finish a claim: into delivered/ after a successful write, back to pending otherwise."""
+    folder = ensure_dir(taken.parent / "delivered") if delivered else taken.parent
+    taken.rename(folder / taken.name.split(CLAIMED)[0])
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass  # it exists, under another user
+    return True
+
+
+def recover(folder: Path) -> None:
+    """Return to pending the messages claimed by a process that has died before it settled them."""
+    for taken in folder.glob(f"*.json{CLAIMED}*"):
+        pid = taken.name.rsplit(".", 1)[1]
+        if pid.isdigit() and not _alive(int(pid)):
+            with contextlib.suppress(FileNotFoundError):
+                settle(taken, delivered=False)
+
+
 def claim_pending(address: str) -> list[Message]:
     """Deliver every pending message of an address once: refuse unsafe files, claim the rest by rename."""
     folder = inbox_dir(address)
     if not folder.is_dir():
         return []
+    recover(folder)
     out = []
     for path in sorted(folder.glob("*.json")):
         msg, reason = read_checked(path, address)
         if msg is None:
-            _reject(path, reason)
+            reject(path, reason)
             continue
         delivered = ensure_dir(folder / "delivered")
         try:
@@ -285,6 +334,16 @@ def read_outbox(address: str) -> list[Message]:
         if msg and address in (box, msg["from"]):
             found.append(msg)
     return sorted(found, key=lambda m: (m["created"], m["id"]))
+
+
+def context_text(msgs: list[Message], address: str) -> str:
+    """Render messages for Claude, with the command that answers them: the hook and the socket bridge use this."""
+    blocks = "\n\n".join(
+        f'<inbox-message msg_id="{m["id"]}" from="{m["from"]}" reply_to="{m.get("reply_to") or ""}">\n{m["body"]}\n</inbox-message>'
+        for m in msgs
+    )
+    how = f'To answer one: python3 {SEND_SCRIPT} --from {address} --to <from> --reply-to <msg_id> "<text>"'
+    return f"Agent inbox ({address}): {len(msgs)} new message(s). {PREAMBLE}\n{how}\n\n{blocks}"
 
 
 def format_message(msg: Message) -> str:

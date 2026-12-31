@@ -18,21 +18,8 @@ import sys
 from pathlib import Path
 from typing import IO, Any
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agentflow import inbox, session_card  # noqa: E402
-
-SEND = HERE / "agent_send.py"
-
-
-def context_text(msgs: list[inbox.Message], address: str) -> str:
-    """Render delivered messages for Claude, with the command that answers them."""
-    blocks = "\n\n".join(
-        f'<inbox-message msg_id="{m["id"]}" from="{m["from"]}" reply_to="{m.get("reply_to") or ""}">\n{m["body"]}\n</inbox-message>'
-        for m in msgs
-    )
-    how = f'To answer one: python3 {SEND} --from {address} --to <from> --reply-to <msg_id> "<text>"'
-    return f"Agent inbox ({address}): {len(msgs)} new message(s). {inbox.PREAMBLE}\n{how}\n\n{blocks}"
 
 
 def run(data: dict[str, Any]) -> dict[str, Any] | None:
@@ -49,7 +36,7 @@ def run(data: dict[str, Any]) -> dict[str, Any] | None:
         msgs += inbox.claim_pending(str(sid))
     if not msgs:
         return None
-    text = context_text(msgs, address)
+    text = inbox.context_text(msgs, address)
     if event == "Stop":
         return {"decision": "block", "reason": text}
     return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}}

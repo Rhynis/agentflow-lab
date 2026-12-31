@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- The agent inbox delivers through Claude Code's session socket when a live session holds the address
+  (#85): an idle VS Code panel is woken and no channel flag is needed. `agent_send.py` does it in the
+  same command; `scripts/inbox_bridge.py --watch` (optional) picks up files written through the
+  claude.ai desktop mount. The session card records the socket path, never the token, so this needs
+  `install_hooks.py --cards`. The hook stays as the fallback. docs/INBOX.md, ADR 6 addendum.
 - `scripts/dispatch.py` refuses a `--cwd` that is the main checkout, on `main` or the default branch, in a
   repository git cannot read, or a path with whitespace (#73). `--allow-main-checkout` lifts all but the
   whitespace rule. See docs/DISPATCH.md.

@@ -175,3 +175,12 @@ channels support reaches the extension.
 - Inbox messages are a prompt-injection path: only regular files owned by the user, not group-
   or world-writable, in 0700 folders are delivered; the rest go to `rejected/` with a reason. No
   network port is opened.
+
+## Addendum (2026-12-31): delivery through the session socket
+Claude Code now gives each session a messaging socket, and on the owner's Mac a line written to it
+woke an idle VS Code panel (issue #84). The inbox keeps its files, addresses, checks and audit trail,
+and delivers through that socket when a live session holds the address (issue #85,
+`agentflow/inbox_bridge.py`); the hook is the fallback, and live delivery no longer needs the channel
+flag. This changes the two consequences above about idle panels and `claude -p` runs. The comparison
+with the built-in feature and the reasons are in ADR 9 (`0009-cross-session-messaging.md`, written
+separately). Removing the channel server and the hook is not decided here.
