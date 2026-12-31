@@ -189,7 +189,7 @@ pytest==9.2.0
     #   pytest-cov
 pytest-cov==7.1.0
     # via -r requirements-dev.in
-python-dotenv==1.2.4
+python-dotenv==1.2.5
     # via -r requirements.in
 pyyaml==6.0.4
     # via langchain-core
