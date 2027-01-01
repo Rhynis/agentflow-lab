@@ -1,5 +1,7 @@
 """A throwaway world for the dispatch-request tests (F4): temp HOME, origin, repo, policy and a fake dispatch.py."""
 
+from __future__ import annotations
+
 import importlib.util
 import io
 import json
