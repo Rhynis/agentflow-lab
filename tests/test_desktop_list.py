@@ -13,9 +13,9 @@ from agentflow import desktop_inbox_mcp, inbox
 CAP = 16 * 1024
 
 
-def call(name, sender="claude-ai", **arguments):
+def call(name, **arguments):
     server = desktop_inbox_mcp.DesktopMailbox(io.StringIO())
-    res = server.call_tool({"name": name, "arguments": {"from": sender, **arguments}})
+    res = server.call_tool({"name": name, "arguments": {"from": "claude-ai", **arguments}})
     return res.get("isError", False), res["content"][0]["text"]
 
 
@@ -40,7 +40,7 @@ def put(to, body, sender="proj/planner", folder=None, **fields):
     """Write one message file, into the inbox of `to` unless another folder is given; return its id."""
     msg = {**inbox.new_message(sender, to, body), **fields}
     path = inbox.ensure_dir(folder or inbox.inbox_dir(to)) / f"{msg['id'].split()[0].replace('/', '-')}.json"
-    path.write_text(json.dumps(msg), encoding="utf-8")
+    path.write_text(json.dumps(msg, ensure_ascii=False), encoding="utf-8", errors="surrogatepass")  # as json reads it
     path.chmod(0o600)
     return msg["id"]
 
@@ -100,6 +100,15 @@ def test_a_hostile_header_field_cannot_add_a_line(af_home):
     put("claude-ai", "body", id="evil\nFAKE-ID \u202e", created="now\nFAKE-TIME")
     text = read()
     assert not [x for x in text.splitlines() if x.startswith("FAKE")] and "\u202e" not in text
+
+
+def test_a_hostile_id_cannot_add_a_line_through_the_paging_hint(af_home):
+    reply("the oldest", created=at(8))
+    for _ in range(20):
+        reply("x", id=f"evil-{_}\nFAKE-HINT \u202e", created=at(9))
+    text = read(include_old=True)
+    assert "before=evil-" in text and "\u202e" not in text
+    assert not [x for x in text.splitlines() if x.startswith("FAKE")]
 
 
 @pytest.mark.parametrize("sentence", ["x", "Đã chạy lại mọi kiểm tra, kết quả đều xanh. "])
@@ -208,11 +217,12 @@ def test_the_new_tool_and_filters_are_listed(af_home):
 def test_since_a_time_lists_only_newer_items(af_home):
     old, new = put("claude-ai", "old", created=at(10)), put("claude-ai", "new", created=at(12))
     old_reply, new_reply = reply("old", created=at(10)), reply("new", created=at(12))
-    for since in ("2027-01-01T11:00Z", "2027-01-01T18:00:00+07:00", "2027-01-01 11:00:00.5"):
-        text = read(since=since, include_old=True)
-        assert listed(text, [old, old_reply]) == [] and new_reply in text
+    everything = [old, new, old_reply, new_reply]
+    assert listed(read(since="2027-01-01T11:00Z"), everything) == [new, new_reply]
     assert inbox.counts("claude-ai")["pending"] == 1 and seen() == [new_reply]  # what was not listed stays new
-    assert listed(read(), [old, old_reply]) == [old, old_reply]
+    for since in ("2027-01-01T18:00:00+07:00", "2027-01-01 11:00:00.5"):
+        assert listed(read(since=since, include_old=True), everything) == [new_reply]
+    assert listed(read(), everything) == [old, old_reply]
     assert "No new messages" in read(since="2027-01-02")
 
 
@@ -264,5 +274,5 @@ def test_a_bad_filter_value_is_an_error_and_moves_nothing(af_home, bad):
     put("claude-ai", "waiting")
     reply("unread")
     error, text = call("inbox_read", **bad)
-    assert error and "waiting" not in text and next(iter(bad)) in text.lower() + " bad address"
+    assert error and "waiting" not in text and next(iter(bad)) in text.removeprefix(inbox.PREAMBLE)
     assert inbox.counts("claude-ai")["pending"] == 1 and seen() is None

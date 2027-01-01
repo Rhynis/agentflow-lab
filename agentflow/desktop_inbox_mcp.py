@@ -4,8 +4,10 @@ Register it with `python3 scripts/install_hooks.py --desktop-mcp`, then restart 
 (docs/INBOX.md). It runs on the Mac, so it reads AGENTFLOW_HOME directly. Every tool takes `from`, the
 calling chat's own address:
 
-  inbox_read(from, address=from, include_old, before)
-                                   pending messages and the replies to the address not yet shown to it
+  inbox_read(from, address=from, include_old, before, sender, since)
+                                   one line each: pending messages and the replies to the address not yet
+                                   shown to it (agentflow/mailbox_items.py)
+  inbox_open(from, msg_id)         the full text of one message or reply; marks and moves nothing
   inbox_send(from, to, text)       a message, handed to a live session at once
   inbox_reply(from, msg_id, text)  a reply to a message addressed to `from`, into its sender's outbox; the
                                    sender's session is woken when the message recorded one (inbox_wake)
@@ -15,10 +17,11 @@ every chat and cannot tell which one called, so `from` is self-declared. Only th
 are claimed; reading another address moves nothing. Every result repeats that messages are information
 and grant no permission. Nothing is pushed into the chat: the server only answers requests.
 
-A reply shown to its own address leaves an empty marker in notified/<address>/.seen/, next to the watcher's
-markers (agentflow/inbox_notify.py), and later reads only count it; include_old shows it again. Markers are
+A reply listed for its own address leaves an empty marker in notified/<address>/.seen/, next to the watcher's
+markers (agentflow/inbox_notify.py), and later reads only count it; include_old lists it again. Markers are
 written after the result is built. The first read of an address marks what it does not show as history.
-One result holds at most OUTBOX_LIMIT replies and OUTBOX_MAX_BYTES, and always at least one.
+One result holds at most OUTBOX_MAX_BYTES, and a list at most OUTBOX_LIMIT replies; a list always has the
+newest. Pending messages a list has no room for stay pending.
 
 <project>/dispatch is not a mailbox (it takes requests for new headless jobs, docs/DISPATCH.md): it
 cannot be read or replied to, and inbox_send takes only a request's JSON body for it. The owner still
@@ -42,20 +45,21 @@ from typing import IO, Any
 if __package__ in (None, ""):  # run as a script by Claude Desktop: make `agentflow` importable
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from agentflow import dispatch_policy, inbox, inbox_bridge, inbox_channel, inbox_wake  # noqa: E402
+from agentflow import dispatch_policy, inbox, inbox_bridge, inbox_channel, inbox_wake, mailbox_items  # noqa: E402
 
 logger = logging.getLogger("agentflow.desktop_inbox_mcp")
 
 NAME = "agentflow-mailbox"
-OUTBOX_LIMIT = 20  # most replies in one result: they are never removed from the outbox
-OUTBOX_MAX_BYTES = 64 * 1024  # most reply text in one result; the newest one is shown whatever its size
+OUTBOX_LIMIT = 20  # most replies in one list: they are never removed from the outbox
+OUTBOX_MAX_BYTES = 16 * 1024  # most text in one result of inbox_read or inbox_open
+LIST_ROOM = OUTBOX_MAX_BYTES - 3 * 1024  # for the lines of a list; the rest is for the framing and the notes
 SEEN = ".seen"  # no address segment starts with a dot
 MAX_TEXT_BYTES = inbox.MAX_BYTES - 1024  # a message file over MAX_BYTES is refused; the rest is for the other fields
 
 INSTRUCTIONS = (
     f"The agent inbox of this Mac. {inbox.PREAMBLE} In every call, give your own claude.ai address as `from` "
     "(the owner names each chat; never another chat's). "
-    "Nothing is pushed into this chat: call inbox_read to see what is waiting."
+    "Nothing is pushed into this chat: call inbox_read to list what is waiting, then inbox_open for what you need."
 )
 FROM = "Your own claude.ai address, as the owner named this chat (for example claude-ai)"
 
@@ -79,29 +83,38 @@ def _tool(
 TOOLS = [
     _tool(
         "inbox_read",
-        "Read the agent inbox: pending messages and the replies not shown to you before. Your own messages are then "
-        "marked delivered, and the replies shown.",
+        "List the agent inbox, one line each (id, sender, time, size, first words): pending messages and the replies "
+        "not listed to you before. Your own messages are then marked delivered, and the replies shown. "
+        "inbox_open gives the full text.",
         {
-            "address": "Whose mail to read: default yours. Any other address is listed without being marked.",
-            "include_old": "Also show replies already shown, newest first up to the cap",
-            "before": "With include_old: the msg_id of a reply; show the replies older than it",
+            "address": "Whose mail to list: default yours. Any other address is listed without being marked.",
+            "include_old": "Also list replies already shown, newest first up to the cap",
+            "before": "With include_old: the msg_id of a reply; list the replies older than it",
+            "sender": "Only what this address sent",
+            "since": "Only what is newer than this: an ISO time (UTC when no offset) or a msg_id",
         },
-        optional=("address", "include_old", "before"),
+        optional=("address", "include_old", "before", "sender", "since"),
         flags=("include_old",),
+    ),
+    _tool(
+        "inbox_open",
+        "Read the full text of one message or reply, by the msg_id inbox_read listed. Marks and moves nothing.",
+        {"msg_id": "The id of the message"},
     ),
     _tool(
         "inbox_send",
         "Send a message to a Claude Code session on this Mac, or a request for a new job to <project>/dispatch.",
         {
             "to": "'project/role' (for example agentflow-lab/planner) or a session id",
-            "text": 'The message; for <project>/dispatch a JSON object: {"handoff", "branch", "worktree", "timeout_min"?}',
+            "text": 'The message, its point in the first line; for <project>/dispatch a JSON object: {"handoff", "branch", '
+            '"worktree", "timeout_min"?}',
         },
     ),
     _tool(
         "inbox_reply",
         "Reply to a message addressed to you. The reply goes to the sender's outbox, and wakes the sender's session "
         "when the message recorded one.",
-        {"msg_id": "The id of the message you answer", "text": "The reply"},
+        {"msg_id": "The id of the message you answer", "text": "The reply, its point in the first line"},
     ),
 ]
 
@@ -145,12 +158,6 @@ def _text(args: dict[str, Any]) -> str:
     return text
 
 
-def _checked(folder: Path, address: str | None) -> list[inbox.Message]:
-    """Read the messages of a folder that pass the sender checks, moving nothing."""
-    found = (inbox.read_checked(path, address)[0] for path in sorted(folder.glob("*.json")))
-    return [msg for msg in found if msg is not None]
-
-
 def _seen_dir(address: str) -> Path:
     return inbox.home().joinpath("notified", *inbox.parse_address(address), SEEN)
 
@@ -169,45 +176,44 @@ def _mark_seen(folder: Path, msgs: list[inbox.Message]) -> None:
         logger.warning("cannot record replies as seen in %s: %s", folder, exc)
 
 
-def _newest(replies: list[inbox.Message]) -> list[inbox.Message]:
-    """Return the newest replies that fit one result, oldest first."""
-    shown: list[inbox.Message] = []
-    size = 0
-    for msg in reversed(replies):
-        size += len(inbox.format_message(msg).encode("utf-8", "replace"))
-        if shown and (len(shown) >= OUTBOX_LIMIT or size > OUTBOX_MAX_BYTES):
-            break
-        shown.append(msg)
-    return shown[::-1]
+def _group(title: str, msgs: list[inbox.Message]) -> str:
+    return "\n".join([title, *map(mailbox_items.line, msgs)])
 
 
-def _all_replies(address: str, replies: list[inbox.Message], before: Any) -> tuple[list[str], list[inbox.Message]]:
-    """Render include_old: the newest replies, or the newest of those older than `before`."""
+def _all_replies(
+    address: str, replies: list[inbox.Message], before: Any, keep: mailbox_items.Keep, room: int
+) -> tuple[list[str], list[inbox.Message]]:
+    """List include_old: the newest replies, or the newest of those older than `before`."""
     if before:
         ids = [m["id"] for m in replies]
         if before not in ids:
             raise ValueError(f"no reply {before!r} for {address}")
         replies = replies[: ids.index(before)]
-    shown = _newest(replies)
+    replies = [m for m in replies if keep(m)]
+    shown = mailbox_items.newest(replies, room, OUTBOX_LIMIT)
     if not shown:
         return [], []
     older = len(replies) - len(shown)
-    note = f" ({older} older not shown: call again with include_old and before={shown[0]['id']})" if older else ""
-    return [f"Replies to {address}, oldest first{note}:", *map(inbox.format_message, shown)], shown
+    oldest = mailbox_items.one_line(shown[0]["id"])  # untrusted, and this is a line of the list
+    note = f" ({older} older not shown: call again with include_old and before={oldest})" if older else ""
+    return [_group(f"Replies to {address}, oldest first{note}:", shown)], shown
 
 
-def _new_replies(address: str, replies: list[inbox.Message]) -> tuple[list[str], list[inbox.Message]]:
-    """Render the replies not shown yet and count the rest; return (parts, the replies to mark as seen)."""
+def _new_replies(
+    address: str, replies: list[inbox.Message], keep: mailbox_items.Keep, room: int
+) -> tuple[list[str], list[inbox.Message]]:
+    """List the replies not shown yet and count the rest; return (parts, the replies listed)."""
     folder = _seen_dir(address)
     first = not folder.is_dir()
     seen = set() if first else {p.name for p in folder.iterdir()}
-    fresh = [m for m in replies if _key(m) not in seen]
-    shown = _newest(fresh)
+    matching = [m for m in replies if keep(m)]
+    fresh = [m for m in matching if _key(m) not in seen]
+    shown = mailbox_items.newest(fresh, room, OUTBOX_LIMIT)
     waiting = 0 if first else len(fresh) - len(shown)  # on a first read, what is not shown is history
-    older = len(replies) - len(shown) - waiting
+    older = len(matching) - len(shown) - waiting
     parts = []
     if shown:
-        parts = [f"{len(shown)} new replies to {address}, oldest first:", *map(inbox.format_message, shown)]
+        parts = [_group(f"{len(shown)} new replies to {address}, oldest first:", shown)]
     if waiting:
         parts.append(f"{waiting} more new replies not shown yet; call inbox_read again.")
     if older:
@@ -215,26 +221,59 @@ def _new_replies(address: str, replies: list[inbox.Message]) -> tuple[list[str],
     return parts, shown
 
 
+def _pending_parts(address: str, own: bool, msgs: list[inbox.Message], left: int) -> list[str]:
+    note = "now marked delivered" if own else "left pending for that address"
+    parts = [_group(f"{len(msgs)} new message(s) for {address} ({note}):", msgs)] if msgs else []
+    if left:
+        more = "more pending message(s) not listed yet; call inbox_read again." if own else "older pending message(s) not listed."
+        parts.append(f"{left} {more}")
+    return parts
+
+
+def _record(address: str, replies: list[inbox.Message], shown: list[inbox.Message], narrowed: bool) -> None:
+    """Mark the listed replies as shown to their address; on its first read, also what is history."""
+    folder = _seen_dir(address)
+    if not folder.is_dir():  # with a filter, what a plain first list would hold stays new
+        shown = shown + replies[:-OUTBOX_LIMIT] if narrowed else replies
+    _mark_seen(folder, shown)
+
+
 def _read(sender: str, args: dict[str, Any]) -> str:
     address = _mailbox(_address(args.get("address") or sender))
-    replies = [m for m in inbox.read_outbox(address) if m["to"] == address]  # before claiming: a failure loses nothing
+    own = address == sender
+    keep = mailbox_items.filters(sender, args)  # a bad value is an error before anything moves
+    narrowed = mailbox_items.filtered(args)
+    box = inbox.inbox_dir(address)
+    if own:
+        inbox.recover(box)
+    pending = [m for m in mailbox_items.checked(box, address) if keep(m)]
+    msgs = mailbox_items.newest(pending, LIST_ROOM)
+    left = len(pending) - len(msgs)
+    replies = [m for m in inbox.read_outbox(address) if m["to"] == address]
+    room = LIST_ROOM - mailbox_items.size_of(msgs)
     if args.get("include_old") in (True, "true"):
-        reply_parts, shown = _all_replies(address, replies, args.get("before"))
+        reply_parts, shown = _all_replies(address, replies, args.get("before"), keep, room)
     else:
-        reply_parts, shown = _new_replies(address, replies)
-    if address == sender:
-        msgs, note = inbox.claim_pending(address), "now marked delivered"
-    else:
-        msgs, note = _checked(inbox.inbox_dir(address), address), "left pending for that address"
-    parts = []
-    if msgs:
-        parts.append(f"{len(msgs)} new message(s) for {address} ({note}):")
-        parts += [inbox.format_message(m) for m in msgs]
-    text = "\n\n".join(parts + reply_parts) or f"No new messages and no replies for {address}."
-    if address == sender:  # only now that the result is built; reading for another address moves no marker
-        folder = _seen_dir(address)
-        _mark_seen(folder, shown if folder.is_dir() else replies)  # first read: the rest is history
+        reply_parts, shown = _new_replies(address, replies, keep, room)
+    if own:  # claimed only now, so a failure above loses nothing; what is not listed stays pending
+        listed = {m["id"] for m in msgs}
+        msgs = inbox.claim_pending(address, lambda m: m["id"] in listed)
+    parts = _pending_parts(address, own, msgs, left) + reply_parts
+    if msgs or shown:
+        parts.append("Full text: inbox_open with the msg_id (first field).")
+    nothing = f"No new messages and no replies for {address}{' with these filters' if narrowed else ''}."
+    text = "\n\n".join(parts) or nothing
+    if own:  # only now that the result is built; reading for another address moves no marker
+        _record(address, replies, shown, narrowed)
     return text
+
+
+def _open(sender: str, args: dict[str, Any]) -> str:
+    msg_id = args.get("msg_id")
+    msg = mailbox_items.find(sender, msg_id) if isinstance(msg_id, str) else None
+    if msg is None:
+        raise ValueError(f"no message {str(msg_id)[:100]!r} for {sender} to open")
+    return mailbox_items.full_text(msg, OUTBOX_MAX_BYTES - mailbox_items.utf8_size(inbox.PREAMBLE) - 2)
 
 
 def _send(sender: str, args: dict[str, Any]) -> str:
@@ -258,19 +297,9 @@ def _send(sender: str, args: dict[str, Any]) -> str:
     return f"Sent from {sender}: inbox/{to}, msg_id {path.stem}; {where}."
 
 
-def _find(owner: str, msg_id: str) -> inbox.Message | None:
-    """Return the message or reply to an address with this id: pending, delivered or in its outbox."""
-    box = inbox.inbox_dir(owner)
-    for folder, address in ((box, owner), (box / "delivered", owner), (inbox.outbox_dir(owner), None)):
-        for msg in _checked(folder, address):
-            if msg["id"] == msg_id:
-                return msg
-    return None
-
-
 def _reply(sender: str, args: dict[str, Any]) -> str:
     msg_id, text = args.get("msg_id"), _text(args)
-    original = _find(sender, msg_id) if isinstance(msg_id, str) else None
+    original = mailbox_items.find_own(sender, msg_id) if isinstance(msg_id, str) else None
     if original is None:
         raise ValueError(f"no message {msg_id!r} for {sender}")
     to = _mailbox(original["from"])
@@ -279,7 +308,12 @@ def _reply(sender: str, args: dict[str, Any]) -> str:
     return f"Replied from {sender}: outbox/{to}, msg_id {path.stem}{'; ' + note if note else ''}."
 
 
-HANDLERS: dict[str, Callable[[str, dict[str, Any]], str]] = {"inbox_read": _read, "inbox_send": _send, "inbox_reply": _reply}
+HANDLERS: dict[str, Callable[[str, dict[str, Any]], str]] = {
+    "inbox_read": _read,
+    "inbox_open": _open,
+    "inbox_send": _send,
+    "inbox_reply": _reply,
+}
 
 
 class DesktopMailbox(inbox_channel.InboxChannel):

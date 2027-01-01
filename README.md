@@ -114,7 +114,7 @@ skipped test.
 ```
 agentflow/            the lab: graph.py, flow.py, llm.py (providers, sessions, tokens), trace.py, fake.py;
                       inbox.py + inbox_bridge.py + inbox_channel.py (agent inbox), desktop_inbox_mcp.py +
-                      inbox_notify.py (claude.ai mailbox), session_card.py (session cards),
+                      mailbox_items.py + inbox_notify.py (claude.ai mailbox), session_card.py (session cards),
                       pricing.py + transcripts.py + card_cost.py (cost estimate); stdlib only
 dashboard/server.py   FastAPI app, SSE stream, endpoints
 dashboard/security.py Host/Origin checks and security headers

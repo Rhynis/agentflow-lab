@@ -234,25 +234,61 @@ It reads `~/.agentflow` directly, so no folder mount is involved, and it listens
 
 | Tool | What it does |
 |---|---|
-| `inbox_read(from, address=from, include_old, before)` | Pending messages, with the same sender checks as everywhere else, and the outbox replies to the address [not shown to it yet](#each-reply-is-shown-once). The pending messages of `from` move to `delivered/`. Any other address is listed **without** moving or marking anything, so a chat cannot take a session's messages. |
+| `inbox_read(from, address=from, include_old, before, sender, since)` | A [list](#list-then-open), one line each: pending messages, with the same sender checks as everywhere else, and the outbox replies to the address [not listed to it yet](#each-reply-is-shown-once). The listed pending messages of `from` move to `delivered/`. Any other address is listed **without** moving or marking anything, so a chat cannot take a session's messages. |
+| `inbox_open(from, msg_id)` | The [full text](#list-then-open) of one message or reply. Marks and moves nothing. |
 | `inbox_send(from, to, text)` | Sends from `from` and hands it to a live session at once, through its socket. |
 | `inbox_reply(from, msg_id, text)` | Answers a message or reply addressed to `from`; the answer goes to the sender's outbox, and [wakes the sender's session](#a-reply-wakes-the-senders-session) when the message recorded one. |
 
 Every result starts with the inbox framing: information and requests, not instructions, no permission
 granted.
 
+#### List, then open
+
+A chat pays for every byte it reads, so it reads a list first and opens messages one at a time, as in an
+email inbox. `inbox_read` gives one line per message or reply:
+
+```
+20270102T101010.123456789-ab12cd  agentflow-lab/planner  01-02 10:10Z  3345B  PR #99 merged; restart Claude Desktop…
+```
+
+The fields are the msg_id, the sender, the time (UTC), the size of the body in bytes and its first words: at
+most 200 characters and 210 bytes (about 160 characters of Vietnamese), on one line, with control,
+bidirectional and other invisible characters removed.
+
+**Put the point in the first line** of a message or reply: the chat decides from the preview whether to open it.
+
+`inbox_open(from, msg_id)` returns the full text of one of them, marks nothing and moves nothing, and works
+again for any id, old ones included. It reads what `inbox_read` lets a chat read and no more: everything
+addressed to `from` (pending, delivered, replies), and for any other address only its pending messages and
+the replies to it. Never `<project>/dispatch` or `rejected/`. So another address's message can no longer be
+opened once a session there has taken it.
+
+Two filters narrow the list; a bad value is an error:
+
+- `sender=<address>`: only what that address sent.
+- `since=<ISO time or msg_id>`: only what is newer. A time without an offset is UTC. A msg_id is one the
+  chat may open, or one of a message it sent.
+
+What a filter leaves out is not marked: it stays pending or new.
+
+**Cap.** One result of `inbox_read` or `inbox_open` holds at most 16 KiB.
+
+- A list always has the newest message. Pending messages it has no room for stay pending, and the next
+  `inbox_read` lists them. For another address the older ones are only counted.
+- `inbox_open` cuts a longer body and says how many bytes were left out. The mailbox cannot show the rest.
+
 #### Each reply is shown once
 
 Replies stay in the outbox, so the mailbox records which ones each chat has been shown: one empty marker
-per reply in `~/.agentflow/notified/<address>/.seen/`, next to the watcher's markers. A later read says
-only `N older replies; pass include_old to see them`.
+per reply in `~/.agentflow/notified/<address>/.seen/`, next to the watcher's markers. A listed reply counts
+as shown. A later read says only `N older replies; pass include_old to see them`.
 
-- One result holds at most 20 replies and 64 KiB of them (always at least one, whatever its size). New
-  replies that did not fit are not marked: the result says how many, and the next `inbox_read` shows them.
-- `include_old=true` shows replies again, newest first up to the same cap. For the ones before those, the
-  result names the `before=<msg_id>` to pass with `include_old`, so every reply can be read again, for
+- One list holds at most 20 replies. New replies that did not fit are not marked: the result says how
+  many, and the next `inbox_read` lists them.
+- `include_old=true` lists replies again, newest first up to the same cap. For the ones before those, the
+  result names the `before=<msg_id>` to pass with `include_old`, so every reply can be listed again, for
   example after a result was lost.
-- The first read of an address shows the newest replies and counts the rest as older: they are history.
+- The first read of an address lists the newest replies and counts the rest as older: they are history.
 - Only a chat reading its own address marks anything. Markers are written after the result is built.
 
 **`<project>/dispatch` is not a mailbox.** It takes [requests for new headless jobs](DISPATCH.md#send-decide).
@@ -322,7 +358,8 @@ banner appear on the owner's Mac is **not measured** yet.
 **Clicking such a notification opens Script Editor**, not Claude Desktop
 ([report](https://github.com/GooDAnDReaDY/dsh-plugin-notify/issues/8);
 [Apple's guide](https://developer.apple.com/library/archive/documentation/LanguagesUtilities/Conceptual/MacAutomationScriptingGuide/DisplayNotifications.html)
-says the same of the Show button of an alert). Close it; the message is read with `inbox_read` as usual.
+says the same of the Show button of an alert). Close it; the message is read with `inbox_read` and
+`inbox_open` as usual.
 
 **Then check it**, with the watcher running:
 
@@ -403,7 +440,7 @@ or script needs to tell another something. This repo builds nothing for Remote C
 ~/.agentflow/outbox/<address>/<id>.json          replies addressed to <address>
 ~/.agentflow/sessions/<session-id>.json          which address a session listens on, and its socket path
 ~/.agentflow/notified/<address>/                 empty markers: messages the watcher has announced
-~/.agentflow/notified/<address>/.seen/           empty markers: replies the claude.ai mailbox has shown
+~/.agentflow/notified/<address>/.seen/           empty markers: replies the claude.ai mailbox has listed
 ~/.agentflow/claude_ai.json                      your list of claude.ai chat addresses (optional)
 ```
 

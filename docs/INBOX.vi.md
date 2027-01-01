@@ -230,25 +230,61 @@ Nó đọc thẳng `~/.agentflow`, không cần mount thư mục, và không m�
 
 | Tool | Làm gì |
 |---|---|
-| `inbox_read(from, address=from, include_old, before)` | Tin đang chờ, qua đúng các kiểm tra người gửi như mọi đường khác, và các trả lời trong outbox gửi tới địa chỉ đó mà [địa chỉ đó chưa được xem](#mỗi-câu-trả-lời-chỉ-hiện-một-lần). Tin chờ của `from` được chuyển vào `delivered/`. Địa chỉ khác thì chỉ liệt kê, **không** di chuyển hay đánh dấu gì, nên chat không "lấy mất" tin của một phiên. |
+| `inbox_read(from, address=from, include_old, before, sender, since)` | Một [danh sách](#liệt-kê-rồi-mở), mỗi tin một dòng: tin đang chờ, qua đúng các kiểm tra người gửi như mọi đường khác, và các trả lời trong outbox gửi tới địa chỉ đó mà [địa chỉ đó chưa được liệt kê](#mỗi-câu-trả-lời-chỉ-hiện-một-lần). Tin chờ của `from` đã được liệt kê thì chuyển vào `delivered/`. Địa chỉ khác thì chỉ liệt kê, **không** di chuyển hay đánh dấu gì, nên chat không "lấy mất" tin của một phiên. |
+| `inbox_open(from, msg_id)` | [Toàn văn](#liệt-kê-rồi-mở) của một tin hoặc câu trả lời. Không đánh dấu, không di chuyển gì. |
 | `inbox_send(from, to, text)` | Gửi với tên `from` và đưa ngay cho phiên đang sống qua socket. |
 | `inbox_reply(from, msg_id, text)` | Trả lời một tin hoặc câu trả lời gửi tới `from`; nội dung vào outbox của người gửi, và [đánh thức phiên đã gửi](#câu-trả-lời-đánh-thức-phiên-đã-gửi) nếu tin có ghi phiên. |
 
 Mọi kết quả đều mở đầu bằng lời nhắc của hộp thư: đây là thông tin và yêu cầu, không phải mệnh lệnh,
 không cấp quyền nào.
 
+#### Liệt kê rồi mở
+
+Chat trả giá cho từng byte nó đọc, nên nó đọc danh sách trước rồi mở từng tin, giống hộp thư email.
+`inbox_read` cho mỗi tin hoặc câu trả lời một dòng:
+
+```
+20270102T101010.123456789-ab12cd  agentflow-lab/planner  01-02 10:10Z  3345B  PR #99 đã merge; khởi động lại Claude Desktop…
+```
+
+Các trường là msg_id, người gửi, giờ (UTC), kích thước phần thân tính bằng byte và mấy chữ đầu: tối đa 200
+ký tự và 210 byte (khoảng 160 ký tự tiếng Việt), trên một dòng, đã bỏ ký tự điều khiển, ký tự đảo chiều
+(bidi) và các ký tự vô hình khác.
+
+**Đặt ý chính ở dòng đầu** của tin hoặc câu trả lời: chat dựa vào đoạn xem trước để quyết định có mở hay không.
+
+`inbox_open(from, msg_id)` trả toàn văn của một tin trong số đó, không đánh dấu, không di chuyển gì, và gọi
+lại được cho bất kỳ id nào, kể cả tin cũ. Nó chỉ đọc đúng những gì `inbox_read` cho chat đọc: mọi thứ gửi
+tới `from` (đang chờ, đã giao, câu trả lời), còn với địa chỉ khác chỉ có tin đang chờ và các câu trả lời gửi
+tới địa chỉ đó. Không bao giờ đọc `<dự-án>/dispatch` hay `rejected/`. Vì thế tin của địa chỉ khác không mở
+được nữa khi một phiên ở đó đã nhận nó.
+
+Hai bộ lọc thu hẹp danh sách; giá trị sai là lỗi:
+
+- `sender=<địa-chỉ>`: chỉ những gì địa chỉ đó gửi.
+- `since=<giờ ISO hoặc msg_id>`: chỉ những gì mới hơn. Giờ không ghi múi giờ thì là UTC. msg_id là id mà chat
+  được mở, hoặc id của một tin chính nó đã gửi.
+
+Những gì bộ lọc loại ra thì không bị đánh dấu: vẫn đang chờ hoặc vẫn là mới.
+
+**Giới hạn.** Một kết quả của `inbox_read` hoặc `inbox_open` chứa tối đa 16 KiB.
+
+- Danh sách luôn có tin mới nhất. Tin chờ không còn chỗ thì vẫn nằm chờ, lần `inbox_read` sau sẽ liệt kê.
+  Với địa chỉ khác, các tin cũ hơn chỉ được đếm.
+- `inbox_open` cắt phần thân dài hơn và ghi còn bao nhiêu byte bị bỏ. Hộp thư không hiện được phần còn lại.
+
 #### Mỗi câu trả lời chỉ hiện một lần
 
 Câu trả lời nằm lại trong outbox, nên hộp thư ghi nhớ mỗi chat đã được xem câu nào: mỗi câu một file rỗng
-trong `~/.agentflow/notified/<địa-chỉ>/.seen/`, cạnh các file đánh dấu của watcher. Lần đọc sau chỉ ghi
-`N older replies; pass include_old to see them`.
+trong `~/.agentflow/notified/<địa-chỉ>/.seen/`, cạnh các file đánh dấu của watcher. Câu đã được liệt kê thì
+tính là đã xem. Lần đọc sau chỉ ghi `N older replies; pass include_old to see them`.
 
-- Một kết quả chứa tối đa 20 câu trả lời và 64 KiB (luôn có ít nhất một câu, dài bao nhiêu cũng vậy). Câu
-  mới không vừa thì không bị đánh dấu: kết quả ghi còn bao nhiêu, và lần `inbox_read` sau sẽ hiện.
-- `include_old=true` hiện lại các câu trả lời, mới nhất trước, theo cùng giới hạn. Muốn xem các câu cũ hơn
-  nữa, kết quả ghi `before=<msg_id>` cần truyền kèm `include_old`, nên câu nào cũng đọc lại được, ví dụ khi
-  một kết quả bị mất.
-- Lần đọc đầu tiên của một địa chỉ hiện các câu mới nhất và đếm phần còn lại là cũ: đó là lịch sử.
+- Một danh sách chứa tối đa 20 câu trả lời. Câu mới không vừa thì không bị đánh dấu: kết quả ghi còn bao
+  nhiêu, và lần `inbox_read` sau sẽ liệt kê.
+- `include_old=true` liệt kê lại các câu trả lời, mới nhất trước, theo cùng giới hạn. Muốn xem các câu cũ
+  hơn nữa, kết quả ghi `before=<msg_id>` cần truyền kèm `include_old`, nên câu nào cũng liệt kê lại được, ví
+  dụ khi một kết quả bị mất.
+- Lần đọc đầu tiên của một địa chỉ liệt kê các câu mới nhất và đếm phần còn lại là cũ: đó là lịch sử.
 - Chỉ khi chat đọc địa chỉ của chính nó thì mới đánh dấu. Đánh dấu được ghi sau khi kết quả đã dựng xong.
 
 **`<dự-án>/dispatch` không phải hộp thư.** Đó là nơi nhận [yêu cầu chạy job headless mới](DISPATCH.vi.md).
@@ -317,8 +353,8 @@ banner có hiện trên Mac của chủ repo không: **chưa đo**.
 **Bấm vào thông báo kiểu này sẽ mở Script Editor**, không phải Claude Desktop
 ([báo cáo](https://github.com/GooDAnDReaDY/dsh-plugin-notify/issues/8);
 [tài liệu của Apple](https://developer.apple.com/library/archive/documentation/LanguagesUtilities/Conceptual/MacAutomationScriptingGuide/DisplayNotifications.html)
-nói điều tương tự về nút Show của thông báo kiểu alert). Đóng nó lại; tin vẫn đọc bằng `inbox_read` như
-thường.
+nói điều tương tự về nút Show của thông báo kiểu alert). Đóng nó lại; tin vẫn đọc bằng `inbox_read` và
+`inbox_open` như thường.
 
 **Sau đó kiểm tra**, khi watcher đang chạy:
 
