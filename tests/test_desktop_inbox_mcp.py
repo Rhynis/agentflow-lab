@@ -64,7 +64,7 @@ def test_initialize_and_tools_list_over_stdio(af_home):
     assert init["serverInfo"]["name"] == "agentflow-mailbox"
     assert inbox.PREAMBLE in init["instructions"]
     tools = {t["name"]: t["inputSchema"] for t in got[2]["result"]["tools"]}
-    assert sorted(tools) == ["inbox_read", "inbox_reply", "inbox_send"]
+    assert sorted(tools) == ["inbox_open", "inbox_read", "inbox_reply", "inbox_send"]
     assert all("from" in schema["properties"] and "from" in schema["required"] for schema in tools.values())
 
 
@@ -125,8 +125,9 @@ def test_a_from_that_is_not_on_the_list_is_refused_by_every_tool(af_home, sender
         tool(1, "inbox_read", sender=sender),
         tool(2, "inbox_send", sender=sender, to="proj/planner", text="x"),
         tool(3, "inbox_reply", sender=sender, msg_id=path.stem, text="x"),
+        tool(4, "inbox_open", sender=sender, msg_id=path.stem),
     )
-    assert all(failed(got[n]) and "private" not in text_of(got[n]) for n in (1, 2, 3))
+    assert all(failed(got[n]) and "private" not in text_of(got[n]) for n in (1, 2, 3, 4))
     assert path.exists() and inbox.counts("proj/planner")["pending"] == 0 and inbox.read_outbox("proj/planner") == []
 
 
@@ -283,4 +284,4 @@ def test_main_serves_stdin(af_home, monkeypatch):
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(request(7, "tools/list")) + "\n"))
     monkeypatch.setattr(sys, "stdout", out)
     desktop_inbox_mcp.main()
-    assert len(json.loads(out.getvalue())["result"]["tools"]) == 3
+    assert len(json.loads(out.getvalue())["result"]["tools"]) == 4
