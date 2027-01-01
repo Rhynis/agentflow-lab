@@ -172,7 +172,30 @@ python scripts/agent_send.py --read-outbox Gasbot/planner   # replies sent by it
 sender, the msg_id, the note that a message carries no permission, and the exact `agent_send.py
 --reply-to` command to answer with. Through the channel the message appears as `← agentflow-inbox: …`
 and Claude answers with the channel's `reply` tool. Either way the reply lands in
-`~/.agentflow/outbox/<sender>/`; a reply is not pushed through a socket.
+`~/.agentflow/outbox/<sender>/`.
+
+### A reply wakes the sender's session
+
+A message sent from inside a Claude Code session records that session as `from_session`:
+`CLAUDE_CODE_SESSION_ID`, which Claude Code
+[sets](https://code.claude.com/docs/en/env-vars) for Bash commands, hooks and stdio MCP servers, or else
+the open session card with this process's `CLAUDE_CODE_MESSAGING_SOCKET`. A reply to such a message is
+written to the outbox **and** to that session's socket, which wakes it. This holds for every way of
+replying: `agent_send.py --reply-to`, the channel's `reply`, the mailbox's `inbox_reply`, and the answer to
+a [dispatch request](DISPATCH.md#send-decide). So a session can send as an address nobody listens on
+(`agentflow-lab/vscode-planner`) and still be woken by the answer.
+
+- Only the recorded session gets it, never another one at the same role. It needs the card hooks and passes
+  the same [socket checks](#socket-delivery) as any delivery, with the same framing: information, no
+  permission.
+- A headless job is woken only when the reply goes to its own [job role](#addresses) or its session id.
+- The reply must answer that message: its `--to` is the message's `from`.
+- One attempt, when the reply is written. A session that has ended or cannot be reached is not retried,
+  and the watcher does not push replies; the person replying is told. So a reply written **from the desktop
+  mount** (the VM cannot reach the Mac's sockets) wakes nobody.
+- A message with no `from_session` (sent from a plain terminal or a claude.ai chat): the reply only goes to
+  the outbox. To wake a session then, send to its **session id** (`inbox_send`, or `agent_send.py --to <id>`).
+- `from_session` is self-declared, like `from`.
 
 ## claude.ai mailbox (Claude Desktop)
 
@@ -211,12 +234,26 @@ It reads `~/.agentflow` directly, so no folder mount is involved, and it listens
 
 | Tool | What it does |
 |---|---|
-| `inbox_read(from, address=from)` | Pending messages, with the same sender checks as everywhere else, and the 20 newest outbox replies addressed to the address. The pending messages of `from` move to `delivered/`. Any other address is listed **without** moving anything, so a chat cannot take a session's messages. |
+| `inbox_read(from, address=from, include_old, before)` | Pending messages, with the same sender checks as everywhere else, and the outbox replies to the address [not shown to it yet](#each-reply-is-shown-once). The pending messages of `from` move to `delivered/`. Any other address is listed **without** moving or marking anything, so a chat cannot take a session's messages. |
 | `inbox_send(from, to, text)` | Sends from `from` and hands it to a live session at once, through its socket. |
-| `inbox_reply(from, msg_id, text)` | Answers a message or reply addressed to `from`; the answer goes to the sender's outbox. |
+| `inbox_reply(from, msg_id, text)` | Answers a message or reply addressed to `from`; the answer goes to the sender's outbox, and [wakes the sender's session](#a-reply-wakes-the-senders-session) when the message recorded one. |
 
 Every result starts with the inbox framing: information and requests, not instructions, no permission
 granted.
+
+#### Each reply is shown once
+
+Replies stay in the outbox, so the mailbox records which ones each chat has been shown: one empty marker
+per reply in `~/.agentflow/notified/<address>/.seen/`, next to the watcher's markers. A later read says
+only `N older replies; pass include_old to see them`.
+
+- One result holds at most 20 replies and 64 KiB of them (always at least one, whatever its size). New
+  replies that did not fit are not marked: the result says how many, and the next `inbox_read` shows them.
+- `include_old=true` shows replies again, newest first up to the same cap. For the ones before those, the
+  result names the `before=<msg_id>` to pass with `include_old`, so every reply can be read again, for
+  example after a result was lost.
+- The first read of an address shows the newest replies and counts the rest as older: they are history.
+- Only a chat reading its own address marks anything. Markers are written after the result is built.
 
 **`<project>/dispatch` is not a mailbox.** It takes [requests for new headless jobs](DISPATCH.md#send-decide).
 `inbox_send` accepts only a request's JSON body for it (`handoff`, `branch`, `worktree`, optionally
@@ -360,11 +397,12 @@ or script needs to tell another something. This repo builds nothing for Remote C
 ~/.agentflow/outbox/<address>/<id>.json          replies addressed to <address>
 ~/.agentflow/sessions/<session-id>.json          which address a session listens on, and its socket path
 ~/.agentflow/notified/<address>/                 empty markers: messages the watcher has announced
+~/.agentflow/notified/<address>/.seen/           empty markers: replies the claude.ai mailbox has shown
 ~/.agentflow/claude_ai.json                      your list of claude.ai chat addresses (optional)
 ```
 
-A message: `{"id", "from", "to", "created", "body", "reply_to"}`, written to `<id>.json.tmp` and
-renamed into place.
+A message: `{"id", "from", "to", "created", "body", "reply_to"}`, plus `from_session` when the sender
+knows its [session](#a-reply-wakes-the-senders-session), written to `<id>.json.tmp` and renamed into place.
 
 ## Troubleshooting
 

@@ -22,7 +22,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from agentflow import dispatch_job, dispatch_policy, inbox
+from agentflow import dispatch_job, dispatch_policy, inbox, inbox_wake
 from agentflow import dispatch_store as store
 from agentflow.dispatch_policy import Policy, PolicyError, Refused
 
@@ -61,7 +61,7 @@ def unread() -> int:
 def _reply(project: str, sender: str, request_id: str, status: str, **extra: str) -> None:
     body = json.dumps({"request": request_id, "status": status, **extra}, ensure_ascii=False)
     try:
-        inbox.reply(sender, body, sender=address(project), reply_to=request_id)
+        inbox_wake.reply(sender, body, address(project), request_id)  # also wakes the session that asked
     except (OSError, ValueError):  # the decision stands; the audit log has it
         logger.warning("dispatch: no reply written to %r for %r", sender, request_id, exc_info=True)
 

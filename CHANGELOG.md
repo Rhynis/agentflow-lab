@@ -17,6 +17,11 @@ All notable changes to this project are documented here. The format follows
   whitespace rule. See docs/DISPATCH.md.
 
 ### Fixed
+- The claude.ai mailbox's `inbox_read` repeated every old reply (#98). Each reply is now shown once to its
+  address; later reads count it, and `include_old` (with `before` to page back) shows it again. A result
+  holds at most 20 replies and 64 KiB.
+- A reply woke nobody (#98). A message sent from a Claude Code session records it as `from_session`, and
+  the reply is also written to that session's socket. docs/INBOX.md.
 - Messages for a shared role address could reach the wrong session (#92). `scripts/dispatch.py` gives each
   job the role `job-<hand-off name>` and marks it headless; a headless session gets no mail for any other
   role address, from the bridge or the hook; when several live sessions share a role address the bridge

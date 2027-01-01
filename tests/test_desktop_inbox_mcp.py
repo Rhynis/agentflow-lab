@@ -76,7 +76,7 @@ def test_inbox_read_claims_pending_messages_and_shows_outbox_replies(af_home):
     assert "Kế hoạch đã xong" in first and "pong" in first and path.stem in first and not failed(got[1])
     assert not path.exists() and (path.parent / "delivered" / path.name).exists()
     second = text_of(got[2])
-    assert "Kế hoạch đã xong" not in second and "pong" in second  # replies stay in the outbox
+    assert "Kế hoạch đã xong" not in second and "pong" not in second and "1 older replies" in second  # shown once (#98)
 
 
 def test_inbox_read_applies_the_sender_checks(af_home):
@@ -248,7 +248,7 @@ def test_tools_in_process(af_home):
     for i in range(desktop_inbox_mcp.OUTBOX_LIMIT + 2):
         inbox.reply("claude-ai", f"reply-{i:02d}", sender="proj/planner", reply_to="m")
     error, text = call("inbox_read")
-    assert not error and "reply-00" not in text and "reply-21" in text and "2 older" in text
+    assert not error and "reply-00" not in text and "reply-21" in text and "2 more new replies" in text
     inbox.send("proj/planner", "peeked", sender="owner")
     assert "peeked" in call("inbox_read", address="proj/planner")[1]
     assert call("inbox_read", address="no/body")[1].endswith("No new messages and no replies for no/body.")

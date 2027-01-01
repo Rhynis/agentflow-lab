@@ -8,7 +8,8 @@ Register it once, then opt in per session (docs/INBOX.md):
 It listens on inbox/<project>/<role>/ (project = the git repository of the session's folder, a worktree
 resolved to its main repository) and on inbox/<session-id>/, polls once a second, and sends every new
 message as `notifications/claude/channel` with meta {msg_id, from, reply_to}. The `reply` tool writes
-to outbox/<sender>/. It never declares `claude/channel/permission`, so nothing that arrives through the
+to outbox/<sender>/ and wakes the sender's session when the message recorded one (agentflow/inbox_wake.py).
+It never declares `claude/channel/permission`, so nothing that arrives through the
 inbox can answer a permission prompt.
 
 Startup gate: Claude Code does not acknowledge channel events, and an event sent right after
@@ -39,7 +40,7 @@ from typing import IO, Any
 if __package__ in (None, ""):  # run as a script by Claude Code: make `agentflow` importable
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from agentflow import inbox  # noqa: E402
+from agentflow import inbox, inbox_wake  # noqa: E402
 
 logger = logging.getLogger("agentflow.inbox_channel")
 
@@ -192,8 +193,9 @@ class InboxChannel:
         to = self.senders.get(msg_id)
         if to is None:
             return _tool_error(f"no message {msg_id!r} was delivered to this session")
-        path = inbox.reply(to, text, sender=self.address, reply_to=msg_id)
-        return {"content": [{"type": "text", "text": f"sent to outbox/{to} as {path.stem}"}]}
+        path, asked, woken = inbox_wake.reply(to, text, self.address, msg_id, from_session=inbox_wake.sender_session())
+        note = inbox_wake.outcome(asked, woken)
+        return {"content": [{"type": "text", "text": f"sent to outbox/{to} as {path.stem}" + (f"; {note}" if note else "")}]}
 
     def handle(self, req: dict[str, Any]) -> dict[str, Any] | None:
         """Answer one JSON-RPC message; notifications get no answer."""
