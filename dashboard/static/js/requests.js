@@ -1,4 +1,4 @@
-// Agentflow UI: pending requests for new headless jobs (docs/DISPATCH.md). Read only: deciding is done in a terminal.
+// Agentflow UI: pending requests for new headless jobs (docs/DISPATCH.md). Read only: deciding is done in a terminal or the watcher's dialog.
 "use strict";
 
 const REQUESTS_MS=5000;

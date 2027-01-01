@@ -68,7 +68,8 @@ cũng in ra. Tin gửi tới `<dự-án>/implementer` hay một vai trò tương
 ## 4. Cho phiên khác xin mở job
 
 Một phiên khác (ví dụ chat claude.ai) có thể xin máy Mac mở một implementer headless. **Yêu cầu không bao giờ tự chạy
-việc**: chủ repo duyệt trong terminal, không có chế độ tự duyệt.
+việc**: chủ repo duyệt, trong terminal hoặc trong [hộp thoại](#hộp-thoại-duyệt) (phải tự bật), không có chế độ tự
+duyệt.
 
 ### Vì sao có cổng duyệt
 
@@ -91,8 +92,8 @@ Policy, các yêu cầu và audit log nằm trong một thư mục riêng, khôn
 **Không bao giờ mount thư mục này, hay thư mục chứa nó, vào máy ảo của desktop app, cũng không kết nối cho chat.**
 `list` tạo thư mục với mode 0700. Không có `dispatch-policy.json` trong đó thì tính năng tắt. File phải là file thường,
 thuộc về bạn, mode 0600. Tính năng cũng tắt và báo lỗi khi thư mục mở cho người dùng khác, hoặc nằm trong
-`AGENTFLOW_HOME`, `~/.agentflow`, bản checkout agentflow-lab đang chạy script, hay một thư mục handoff hoặc repo dự án
-ghi trong policy.
+`AGENTFLOW_HOME`, `~/.agentflow`, bản checkout agentflow-lab đang chạy script (chạy từ một linked worktree thì tính cả
+worktree đó và checkout chính), hay một thư mục handoff hoặc repo dự án ghi trong policy.
 
 ```bash
 python scripts/dispatch_requests.py list   # tạo thư mục
@@ -116,12 +117,12 @@ python scripts/dispatch_requests.py approve <id>  # hiện yêu cầu, bắt gõ
 python scripts/dispatch_requests.py deny <id> --reason "chưa phải lúc"
 ```
 
-Không có gì tự đọc yêu cầu và không có thông báo: bạn phải chạy `list`. Lệnh này chép từng yêu cầu từ hộp thư vào thư
-mục riêng, và việc quyết định diễn ra ở đó. Gõ lại id là đủ để xác nhận: đường dẫn handoff được hiện ra cùng, không
-phải gõ. Tab Điều khiển của dashboard chỉ để xem, không có nút bấm.
+Yêu cầu được đọc bởi `list` và bởi [watcher](#watcher-thông-báo-hộp-thoại-trả-lời-khi-job-xong). Cả hai chép từng yêu
+cầu từ hộp thư vào thư mục riêng, và việc quyết định diễn ra ở đó. Gõ lại id là đủ để xác nhận: đường dẫn handoff được
+hiện ra cùng, không phải gõ. Tab Điều khiển của dashboard chỉ để xem, không có nút bấm.
 
 `<project>/dispatch` là địa chỉ dành riêng: hook, channel và socket bridge không bao giờ đưa tin của nó cho phiên nào,
-viết hoa hay thường đều vậy. Chỉ `list` đọc.
+viết hoa hay thường đều vậy. Chỉ `list` và watcher đọc.
 
 Yêu cầu không qua kiểm tra bị chuyển vào `inbox/<project>/dispatch/rejected/` kèm file `.reason`. Đường dẫn handoff
 được giải symlink rồi mới xét có nằm trong thư mục cho phép không. Nội dung handoff được băm sha256; đổi trước lúc
@@ -134,16 +135,65 @@ thêm `--allow`. Job đọc bản sao handoff chụp lúc duyệt, nằm trong `
 report nằm cạnh nó.
 
 Người gửi nhận trả lời trong `~/.agentflow/outbox/<người gửi>/`: `started` kèm đường dẫn report, hoặc `rejected`,
-`denied`, `failed` kèm lý do. Chat không mở được đường dẫn đó vì nó nằm trong thư mục riêng. Job xong không có trả lời
-lần hai.
-`dispatch-requests/audit.jsonl` trong thư mục riêng ghi từng yêu cầu, quyết định (giờ, tài khoản hệ điều hành, từ terminal
-tương tác; không ghi tên tự xưng) và job.
+`denied`, `failed` kèm lý do. Chat không mở được đường dẫn đó vì nó nằm trong thư mục riêng. Job đã chạy thì có
+[trả lời lần hai](#watcher-thông-báo-hộp-thoại-trả-lời-khi-job-xong) khi xong.
+
+`dispatch-requests/audit.jsonl` trong thư mục riêng ghi từng yêu cầu, quyết định (giờ, tài khoản hệ điều hành, nơi quyết
+định: `"terminal": "interactive"` hoặc `"via": "dialog"`; không ghi tên tự xưng) và job.
+
+### Watcher: thông báo, hộp thoại, trả lời khi job xong
+
+`python3 scripts/inbox_bridge.py --watch` ([INBOX.vi.md](INBOX.vi.md)) làm thêm các việc này, khi có policy:
+
+- **Đọc yêu cầu mới**, giống `list`. Yêu cầu được kiểm tra ngay lúc tới, nên yêu cầu tới khi đã chạm trần thì bị từ chối
+  ngay lúc đó.
+- **Thông báo cho bạn** mỗi yêu cầu mới đang chờ: người gửi, dự án và id yêu cầu, không gì khác, mỗi yêu cầu một lần. Đó
+  là thông báo macOS như thông báo hộp thư, cần cùng [thiết lập một lần](INBOX.vi.md#thông-báo). `--no-notify` để tắt.
+- **Hiện [hộp thoại](#hộp-thoại-duyệt)** khi policy yêu cầu.
+- **Trả lời người gửi khi job xong**: một tin `status: finished`, `exit_status` (đúng của `dispatch.py`: 1 khi report ghi
+  `is_error`, còn lại 0), `report_path`, và `pr_url` khi dòng `PR:` của report, hoặc địa chỉ PR duy nhất trong đó, cho
+  biết. Tin này [đánh thức phiên đã gửi](INBOX.vi.md#câu-trả-lời-đánh-thức-phiên-đã-gửi). Job duyệt ở terminal cũng được
+  trả lời. Watcher không chạy thì trả lời được gửi ở lần chạy sau. Job chết mà không ghi report thì không có trả lời lần
+  hai: xem bằng `list --all`.
+
+Cập nhật xong thì khởi động lại watcher đang chạy.
+
+### Hộp thoại duyệt
+
+Mặc định tắt. Trong `dispatch-policy.json`:
+
+```json
+"approve_dialog": true,
+"approve_dialog_timeout_min": 10
+```
+
+Chỉ `true` mới bật. Số phút (mặc định 10, tối đa 1440) là thời gian hộp thoại hiện; số không dùng được thì hộp thoại
+tắt. Hộp thoại hiện người gửi, dự án, nhánh, tên file handoff và 12 ký tự đầu của sha256, với hai nút **Deny** (mặc định,
+cũng là phím Esc) và **Approve**. Nó không hiện nội dung handoff: đọc file trước khi duyệt.
+
+- Bấm nút làm đúng việc của `approve` hoặc `deny`, qua cùng các kiểm tra, kể cả hash của handoff. Deny ở đây không gửi lý
+  do.
+- Hết giờ không trả lời, có lỗi, hoặc không có phiên đồ hoạ: yêu cầu vẫn đang chờ, lý do được ghi log, và bạn quyết định
+  ở terminal. Mỗi yêu cầu chỉ hiện hộp thoại một lần, kể cả sau khi khởi động lại.
+- Mỗi lúc một hộp thoại, watcher vẫn giao tin trong khi chờ. Sau **Approve**, hộp thoại kế tiếp chờ tới khi job đã chạy.
+  Nếu bấm xong mà bị từ chối (ví dụ chạm trần) thì watcher chỉ ghi log.
+- Tắt watcher khi hộp thoại còn hiện thì bấm vào nó không có tác dụng.
+- Watcher phải chạy trong phiên đồ hoạ bạn đang đăng nhập (terminal, `nohup` từ terminal, hoặc LaunchAgent, không phải
+  LaunchDaemon) và bằng **Python 3.11 trở lên**: job bạn duyệt được khởi động bằng python đó và thừa hưởng biến môi
+  trường của watcher (`PATH`, `ANTHROPIC_API_KEY`).
+- Cửa sổ do `/usr/bin/osascript` tạo (`display dialog`, không điều khiển app nào khác). macOS hiện nó dưới tên nào
+  (osascript, Script Editor hay System Events), nó có nổi lên trên cùng không, và có cần cấp quyền một lần không:
+  **chưa xác nhận** trên Mac.
+- Tiến trình nào qua được bộ lọc người gửi đều làm hộp thoại hiện lên được, mỗi yêu cầu hợp lệ một lần.
 
 ### Cổng duyệt không làm được gì
 
 - Terminal và việc gõ lại id chặn được nhầm lẫn và việc một phiên khác lạm dụng tuỳ tiện. Chúng **không** chặn được
   một tiến trình quyết tâm chạy dưới cùng tài khoản của bạn: nó có thể giả terminal, gọi thẳng hàm Python, hoặc sửa
   file. Tool Bash của một phiên Claude Code được cho là không có terminal nên planner không duyệt được; chưa đo.
+- Hộp thoại cần một cú bấm, nhưng **tiến trình có quyền Accessibility bấm được nút đó**. Kiểm tra app nào đang có quyền
+  này (System Settings → Privacy & Security → Accessibility) trước khi bật hộp thoại. Watcher chỉ nhận câu trả lời từ
+  tiến trình `osascript` do nó khởi động, không bao giờ từ file hay tin nhắn.
 - Tên người gửi là tự khai (`agent_send.py --from`). `senders` là bộ lọc, không phải xác thực.
 - Thư mục riêng chặn được chat chỉ có các thư mục chia sẻ, không chặn được tài khoản của bạn. Mọi tiến trình chạy dưới
   tên bạn, kể cả job headless hay phiên được phép ghi ngoài thư mục của nó, đều sửa được policy, yêu cầu đang chờ, bản
@@ -162,7 +212,7 @@ tương tác; không ghi tên tự xưng) và job.
   không làm.
 - Job dùng tài khoản Claude của bạn. Đăng nhập hết hạn trong khoảng 2027-01-05 đến 2027-01-08
   ([ADR 9](adr/0009-cross-session-messaging.md)). `claude -p` dùng `ANTHROPIC_API_KEY` nếu biến này được đặt, và job
-  thừa hưởng biến môi trường của terminal bạn duyệt. Planner đã thấy `apiKeySource: none` ngày 2026-12-31 trong sự kiện
+  thừa hưởng biến môi trường của terminal bạn duyệt, hoặc của watcher nếu duyệt bằng hộp thoại. Planner đã thấy `apiKeySource: none` ngày 2026-12-31 trong sự kiện
   init của các lần chạy `claude -p` trên Mac của chủ repo.
 - `max_concurrent` chỉ đếm job mở theo cách này; job được tính đến khi có report hoặc quá timeout 5 phút (`timeout_min` của yêu cầu, không có thì `max_timeout_min`). `daily_cap`
   đếm số lần duyệt trong ngày (giờ máy).

@@ -253,8 +253,8 @@ trong `~/.agentflow/notified/<địa-chỉ>/.seen/`, cạnh các file đánh d�
 
 **`<dự-án>/dispatch` không phải hộp thư.** Đó là nơi nhận [yêu cầu chạy job headless mới](DISPATCH.vi.md).
 `inbox_send` chỉ nhận phần thân JSON của một yêu cầu cho địa chỉ này (`handoff`, `branch`, `worktree`, tuỳ
-chọn `timeout_min`), và không có gì chạy cho tới khi bạn duyệt ở terminal; câu trả lời về dưới dạng trả
-lời gửi tới `from`. `inbox_read` từ chối địa chỉ này, `inbox_reply` không trả lời vào đó được, và nó
+chọn `timeout_min`), và không có gì chạy cho tới khi bạn duyệt, ở terminal hoặc trong
+[hộp thoại](DISPATCH.vi.md#hộp-thoại-duyệt); câu trả lời về dưới dạng trả lời gửi tới `from`. `inbox_read` từ chối địa chỉ này, `inbox_reply` không trả lời vào đó được, và nó
 không được nằm trong danh sách địa chỉ chat.
 
 ```bash
@@ -293,6 +293,11 @@ python3 scripts/inbox_bridge.py --watch --no-notify
 
 Mỗi tin chỉ báo một lần, kể cả sau khi khởi động lại (đánh dấu trong `~/.agentflow/notified/`). Ở lần
 chạy đầu, tin đã giao hoặc đã nằm trong outbox không được báo; tin đang chờ thì có.
+
+Khi có [policy dispatch](DISPATCH.vi.md#bật-tính-năng-file-policy), watcher còn báo mỗi yêu cầu mở job mới (người gửi,
+dự án, id yêu cầu), có thể hiện hộp thoại Approve/Deny cho nó, và trả lời người gửi khi job xong
+([chi tiết](DISPATCH.vi.md#watcher-thông-báo-hộp-thoại-trả-lời-khi-job-xong)). Hộp thoại là một cửa sổ của `osascript`,
+không phải thông báo: nó hiện dưới danh nghĩa nào và có cần cấp quyền một lần riêng không: **chưa xác nhận**.
 
 **Thiết lập một lần, nếu không có thể chẳng hiện gì.** Theo các báo cáo, macOS tính thông báo của
 `osascript` cho **Script Editor**. Khi Script Editor chưa được phép thông báo thì thông báo bị bỏ,
