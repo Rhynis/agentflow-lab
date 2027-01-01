@@ -22,7 +22,7 @@ One result holds at most OUTBOX_LIMIT replies and OUTBOX_MAX_BYTES, and always a
 
 <project>/dispatch is not a mailbox (it takes requests for new headless jobs, docs/DISPATCH.md): it
 cannot be read or replied to, and inbox_send takes only a request's JSON body for it. The owner still
-approves every request at a terminal.
+approves every request, at a terminal or in the watcher's dialog.
 
 The JSON-RPC loop is inbox_channel's. Stdlib only, Python 3.9+: Claude Desktop runs it with the python
 named in its configuration. Logs go to stderr, which Claude Desktop writes to ~/Library/Logs/Claude/.

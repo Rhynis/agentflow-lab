@@ -96,7 +96,8 @@ by an arrow labelled with the handoff file. Click to follow every command.
 ## 5. Let another session ask for a job
 
 Another session (the claude.ai chat, for one) can ask this Mac to start a headless implementer. **A request never
-starts work by itself**: the owner approves it at a terminal, and there is no automatic approval.
+starts work by itself**: the owner approves it, at a terminal or in the [dialog](#the-dialog) you can turn on, and
+there is no automatic approval.
 
 ### Why there is a gate
 
@@ -121,8 +122,8 @@ The policy, the requests and the audit log are in a private folder, not in `~/.a
 **Never mount this folder, or a folder above it, into the desktop app's VM or connect it to a chat.** `list` creates it
 with mode 0700. Without `dispatch-policy.json` in it the feature is off. The policy must be a regular file, owned by
 you, mode 0600. The feature is also off, with an error, when the folder is open to other users, or is inside
-`AGENTFLOW_HOME`, `~/.agentflow`, the agentflow-lab checkout the scripts run from, or a hand-off folder or project
-repository named in the policy.
+`AGENTFLOW_HOME`, `~/.agentflow`, the agentflow-lab checkout the scripts run from (from a linked worktree: the
+worktree and its main checkout), or a hand-off folder or project repository named in the policy.
 
 ```json
 {
@@ -142,8 +143,8 @@ P="$HOME/Library/Application Support/agentflow-private"
 chmod 600 "$P/dispatch-policy.json"
 ```
 
-Optional: `worktree_pattern` (a regular expression for the worktree's name) and `max_timeout_min` (default 90).
-An unknown key is an error. Whatever `branch_pattern` says, `main`, `master` and names git could read as something
+Optional: `worktree_pattern` (a regular expression for the worktree's name), `max_timeout_min` (default 90), and
+`approve_dialog` with `approve_dialog_timeout_min` ([the dialog](#the-dialog)). An unknown key is an error. Whatever `branch_pattern` says, `main`, `master` and names git could read as something
 else are refused.
 
 ### Send, decide
@@ -165,13 +166,13 @@ python scripts/dispatch_requests.py deny <id> --reason "not now"
 python scripts/dispatch_requests.py list --all    # every request with its state
 ```
 
-Nothing reads requests by itself and nothing notifies you: run `list`. It copies each request from the inbox into the
-private folder, where it is decided. Typing the request id is the whole confirmation: the hand-off path is shown with
-it, not typed. The dashboard's Control tab shows the requests `list` has read, without buttons, and how many messages
-are still unread.
+Requests are read by `list` and by the [watcher](#the-watcher-notification-dialog-job-done-reply). Either copies each
+request from the inbox into the private folder, where it is decided. Typing the request id is the whole confirmation:
+the hand-off path is shown with it, not typed. The dashboard's Control tab shows the requests already read, without
+buttons, and how many messages are still unread.
 
 `<project>/dispatch` is a reserved address: the inbox hook, the channel and the socket bridge never give its messages
-to a session, in any case of the letters. Only `list` reads them.
+to a session, in any case of the letters. Only `list` and the watcher read them.
 
 A request that fails a check (sender, project, hand-off folder, names, timeout, caps) is moved to
 `inbox/<project>/dispatch/rejected/` with a `.reason` file. Symlinks in the hand-off path are resolved first, so it
@@ -187,17 +188,68 @@ the hand-off made at approval, in `dispatch-requests/handoffs/<id>/` of the priv
 to it.
 
 The sender gets a reply in `~/.agentflow/outbox/<sender>/`: `started` with the report path, or `rejected`, `denied`
-or `failed` with the reason. A chat cannot open that path, since it is in the private folder. There is no second reply
-when the job finishes.
+or `failed` with the reason. A chat cannot open that path, since it is in the private folder. A started job gets a
+[second reply](#the-watcher-notification-dialog-job-done-reply) when it finishes.
 
 `dispatch-requests/audit.jsonl` in the private folder records each request, decision and job: the time, and for a decision the
-OS user and that it came from an interactive terminal, never a name somebody claimed. The job id is the report's name.
+OS user and where it was made (`"terminal": "interactive"` or `"via": "dialog"`), never a name somebody claimed. The job
+id is the report's name.
+
+### The watcher: notification, dialog, job-done reply
+
+`python3 scripts/inbox_bridge.py --watch` ([INBOX.md](INBOX.md)) does this too, while a policy exists:
+
+- **Reads new requests**, as `list` does. A request is checked when it arrives, so one that arrives while a cap is
+  reached is rejected then.
+- **Notifies you** of each new pending request: sender, project and request id, nothing else, once per request. It is
+  a macOS notification like the inbox ones, with the same [one-time setup](INBOX.md#notification). `--no-notify` turns
+  it off.
+- **Shows the [dialog](#the-dialog)**, when the policy asks for it.
+- **Answers the sender when a job finishes**: a reply with `status: finished`, `exit_status` (`dispatch.py`'s own: 1
+  when the report says `is_error`, else 0), `report_path`, and `pr_url` when the report's `PR:` line, or its only PR
+  address, gives one. It [wakes the sender's session](INBOX.md#a-reply-wakes-the-senders-session). Jobs approved at a
+  terminal are answered too. If the watcher is not running, the reply is sent when it next runs. A job that dies
+  without writing a report gets no second reply: `list --all` shows it.
+
+Restart a watcher that was already running before you updated.
+
+### The dialog
+
+Off by default. In `dispatch-policy.json`:
+
+```json
+"approve_dialog": true,
+"approve_dialog_timeout_min": 10
+```
+
+Only `true` turns it on. The minutes (default 10, at most 1440) are how long it stays up; with an unusable number
+the dialog is off. It shows the sender, the project, the branch, the hand-off's file name and the first 12 characters
+of its sha256, with the buttons **Deny** (default, also Esc) and **Approve**. It does not show the hand-off's text:
+read the file before you approve.
+
+- A click does what `approve` or `deny` does, with the same checks, including the hand-off's hash. A deny sends no
+  reason.
+- No answer in time, an error, or no GUI session: the request stays pending, the reason is logged, and you decide at a
+  terminal. Each request gets one dialog, also across restarts.
+- One dialog at a time, and the watcher keeps delivering meanwhile. After **Approve**, the next one waits until the
+  job has started. A refusal after the click (a cap, say) is only logged by the watcher.
+- If the watcher is stopped while a dialog is up, a click on it does nothing.
+- It needs the watcher in your logged-in GUI session (a terminal, `nohup` from one, or a LaunchAgent, not a
+  LaunchDaemon), run with **Python 3.11 or newer**: the job you approve is started by that python, and it inherits the
+  watcher's environment (`PATH`, `ANTHROPIC_API_KEY`).
+- The window comes from `/usr/bin/osascript` (`display dialog`, no other app is scripted). Which name macOS shows it
+  under (osascript, Script Editor or System Events), whether it comes to the front, and whether a one-time permission
+  is needed: **to be confirmed** on the Mac.
+- Any process that passes the sender filter can make dialogs appear, one per valid request.
 
 ### What the gate does not do
 
 - The terminal and the typed id stop accidents and casual misuse by another session. They do **not** stop a
   determined process running as your user: it can fake a terminal, call the Python functions, or edit the files.
   A Claude Code session's Bash tool is expected to have no terminal, so a planner session cannot approve; not measured.
+- The dialog needs a click, but **a process with Accessibility permission can click the button**. Check which apps
+  have it (System Settings → Privacy & Security → Accessibility) before you turn the dialog on. The watcher takes the
+  answer only from the `osascript` process it started, never from a file or a message.
 - The sender name is self-declared (`agent_send.py --from`). `senders` is a filter, not authentication.
 - The private folder keeps out a chat that only has shared folders, not your user account. Any process running as you,
   including a headless job or a session allowed to write outside its own folder, can change the policy, a pending
@@ -217,7 +269,7 @@ OS user and that it came from an interactive terminal, never a name somebody cla
 - The job uses your Claude sign-in. It ends between 2027-01-05 and 2027-01-08
   ([ADR 9](adr/0009-cross-session-messaging.md)). `claude -p` uses `ANTHROPIC_API_KEY` when it is set
   ([authentication](https://code.claude.com/docs/en/authentication)), and the job inherits the environment of the
-  terminal you approve in. `apiKeySource: none` was observed by the planner on 2026-12-31 in the init event of
+  terminal you approve in, or of the watcher for a dialog. `apiKeySource: none` was observed by the planner on 2026-12-31 in the init event of
   `claude -p` runs on the owner's Mac.
 - `max_concurrent` counts only jobs started this way. A job counts until its report exists, or 5 minutes past its
   timeout (the request's `timeout_min`, else `max_timeout_min`). `daily_cap` counts approvals per local day, including ones that then failed.

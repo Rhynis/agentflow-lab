@@ -9,6 +9,8 @@ Once per message, also across restarts: each announced file leaves an empty mark
 AGENTFLOW_HOME/notified/<address>/. On the first pass for an address, what is already delivered or in the
 outbox is marked without a notification (it is history); what is still pending is announced.
 
+notify_request() announces a pending request for a new job; agentflow/dispatch_watch.py calls it.
+
 osascript reports success whether or not macOS shows anything (docs/INBOX.md).
 
 Stdlib only, Python 3.9+.
@@ -44,21 +46,31 @@ def run_osascript(cmd: list[str]) -> int:
     return subprocess.run(cmd, capture_output=True, timeout=TIMEOUT_S, check=False).returncode
 
 
-def command(msg: inbox.Message, subject: str) -> list[str]:
-    """Build the osascript command for one message: sender and msg_id as text, never the body."""
-    # The id is a free string in the file, so it is cut to the characters and length of a name.
-    text = f"From {msg['from']} · msg_id {inbox._segment(msg['id'])}"
+def _display(text: str, subject: str) -> list[str]:
     return ["osascript", *(part for line in SCRIPT for part in ("-e", line)), text, TITLE, subject]
 
 
-def _announce(msg: inbox.Message, subject: str, runner: Runner) -> None:
+def command(msg: inbox.Message, subject: str) -> list[str]:
+    """Build the osascript command for one message: sender and msg_id as text, never the body."""
+    # The id is a free string in the file, so it is cut to the characters and length of a name.
+    return _display(f"From {msg['from']} · msg_id {inbox._segment(msg['id'])}", subject)
+
+
+def _send(cmd: list[str], what: str, runner: Runner) -> None:
     try:
-        status = runner(command(msg, subject))
+        status = runner(cmd)
     except (OSError, subprocess.SubprocessError) as exc:
-        logger.warning("inbox notify: %s not announced: %s", msg["id"], exc)
+        logger.warning("inbox notify: %s not announced: %s", what, exc)
         return
     if status:
-        logger.warning("inbox notify: %s not announced: osascript exit status %s", msg["id"], status)
+        logger.warning("inbox notify: %s not announced: osascript exit status %s", what, status)
+
+
+def notify_request(sender: str, project: str, request_id: str, runner: Runner | None = None) -> None:
+    """Announce a pending request for a new job (agentflow/dispatch_watch.py): who, which project, which id."""
+    who = "/".join(inbox._segment(part) for part in sender.split("/")[:2])
+    text = f"From {who} · project {inbox._segment(project)} · request {inbox._segment(request_id)}"
+    _send(_display(text, "New job request"), request_id, runner or run_osascript)
 
 
 def _mark(marker: Path) -> bool:
@@ -86,7 +98,7 @@ def _notify_address(address: str, runner: Runner) -> list[str]:
         msg, _ = inbox.read_checked(path, expected)
         if msg is None or not _mark(marker) or (first and history):
             continue
-        _announce(msg, f"{kind} for {address}", runner)
+        _send(command(msg, f"{kind} for {address}"), str(msg["id"]), runner)
         done.append(str(msg["id"]))
     if first:
         _mark(seen / BASELINE)

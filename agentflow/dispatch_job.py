@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 from agentflow.cwd_guard import REPOSITORY_ENV
 
@@ -21,6 +23,8 @@ START_TIMEOUT_S = 120
 ERROR_CHARS = 600
 BASE = "origin/main"
 REQUIREMENTS = ("requirements-dev.txt", "requirements.txt")  # the first one the new worktree has
+MAX_REPORT_BYTES = 4 * 1024 * 1024
+PR_URL = r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/\d+"
 
 
 class JobError(Exception):
@@ -68,6 +72,32 @@ def setup_venv(worktree: Path) -> None:
     """Run venv_commands()."""
     for cmd in venv_commands(worktree):
         _run(cmd, worktree, "venv setup", SETUP_TIMEOUT_S)
+
+
+def _pr_url(result: str) -> str | None:
+    """Return the PR a report names: on its "PR:" line, else the only PR address in it. Nothing else is taken."""
+    stated = re.search(rf"^PR:[ \t]*({PR_URL})", result, re.MULTILINE)
+    if stated:
+        return stated[1]
+    found = set(re.findall(PR_URL, result))
+    return found.pop() if len(found) == 1 else None
+
+
+def outcome(report: Path) -> dict[str, Any] | None:
+    """Return how a finished job ended, from its report; None while there is no complete report.
+
+    exit_status is dispatch.py's own: 1 when the report says is_error, else 0.
+    """
+    try:
+        with report.open("rb") as f:
+            data = json.loads(f.read(MAX_REPORT_BYTES))
+    except (OSError, ValueError, RecursionError):  # not there yet, or dispatch.py is still writing it
+        return None
+    if not isinstance(data, dict):
+        return None
+    ended: dict[str, Any] = {"exit_status": 1 if data.get("is_error") else 0, "report_path": str(report)}
+    url = _pr_url(str(data.get("result") or ""))
+    return {**ended, "pr_url": url} if url else ended
 
 
 def start(handoff: Path, repo: Path, worktree: Path, timeout_min: float | None) -> str:

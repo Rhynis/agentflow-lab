@@ -3,6 +3,8 @@
 An implementer belongs in its own linked worktree, on its own branch, at a path without whitespace.
 """
 
+from __future__ import annotations
+
 import os
 import subprocess
 from pathlib import Path

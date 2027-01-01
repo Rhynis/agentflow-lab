@@ -7,6 +7,7 @@
 
 approve and deny are the owner's: they need an interactive terminal and ask you to type the request id.
 That stops accidents and casual misuse by another session, not a determined process running as you.
+The watcher can also ask in a dialog (docs/DISPATCH.md, "The dialog").
 """
 
 from __future__ import annotations

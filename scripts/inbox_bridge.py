@@ -10,8 +10,11 @@ scripts/agent_send.py already runs a pass for the address it sends to. --watch i
 appear without it, such as those the claude.ai session writes through the desktop mount. It is
 optional: without it those wait for the inbox hook. --watch also shows a macOS notification for each
 new message or reply addressed to a claude.ai chat (AGENTFLOW_HOME/claude_ai.json, read at start; only
-claude-ai without it) or to an address given with --notify (agentflow/inbox_notify.py). Stdlib only,
-Python 3.9+.
+claude-ai without it) or to an address given with --notify (agentflow/inbox_notify.py).
+
+With a dispatch policy (docs/DISPATCH.md), --watch also reads requests for new jobs, notifies you of each,
+shows the Approve/Deny dialog when the policy asks for it, and answers the sender when a job finishes
+(agentflow/dispatch_watch.py). --no-notify turns off the notifications only. Stdlib only, Python 3.9+.
 """
 
 from __future__ import annotations
@@ -21,14 +24,30 @@ import functools
 import logging
 import sys
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from agentflow import inbox, inbox_bridge, inbox_notify  # noqa: E402
+from agentflow import dispatch_watch, inbox, inbox_bridge, inbox_notify  # noqa: E402
+
+logger = logging.getLogger("agentflow.inbox_bridge")
 
 
 def _address(value: str) -> str:
     return "/".join(inbox.parse_address(value))
+
+
+def _each_pass(*steps: Callable[[], object]) -> Callable[[], None]:
+    """Run every step after a delivery pass; one that fails does not stop the others."""
+
+    def run() -> None:
+        for step in steps:
+            try:
+                step()
+            except Exception:  # noqa: BLE001 - the watcher keeps going
+                logger.exception("inbox watch step failed")
+
+    return run
 
 
 def parse(argv: list[str] | None) -> argparse.Namespace:
@@ -46,16 +65,17 @@ def main(argv: list[str] | None = None) -> int:
     args = parse(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     if args.watch:
-        notify = None
+        steps: list[Callable[[], object]] = []
         if not args.no_notify:
             try:
                 chats = inbox.claude_ai_addresses()
             except ValueError as exc:
                 print(f"inbox_bridge: {exc}", file=sys.stderr)
                 return 2
-            notify = functools.partial(inbox_notify.notify_new, [*chats, *(args.notify or [])])
+            steps.append(functools.partial(inbox_notify.notify_new, [*chats, *(args.notify or [])]))
+        steps.append(dispatch_watch.Watcher(notify=not args.no_notify).step)
         try:
-            inbox_bridge.watch(threading.Event(), args.interval, notify)
+            inbox_bridge.watch(threading.Event(), args.interval, _each_pass(*steps))
         except KeyboardInterrupt:
             return 0
         return 0

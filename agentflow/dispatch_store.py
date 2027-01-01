@@ -5,6 +5,8 @@
     handoffs/<id>/<name>                          the approved hand-off, as it was hashed; the job's report lands here
     audit.jsonl                                   one line per event, only ever appended to
     .lock                                         held while a request changes state
+    marks/<kind>/<id>                             empty: notified, dialog or finished was done once for a request
+    .dialog.lock                                  held while an Approve/Deny dialog is up
 
 Callers hold lock() around a check and the change that depends on it.
 """
@@ -99,6 +101,42 @@ def snapshot(request_id: str, name: str, content: bytes) -> Path:
     with os.fdopen(fd, "wb") as f:
         f.write(content)
     return path
+
+
+def _mark_path(kind: str, request_id: str) -> Path:
+    return root() / "marks" / kind / request_id
+
+
+def marked(kind: str, request_id: str) -> bool:
+    """Tell whether something was already done once for a request (see mark())."""
+    return _mark_path(kind, request_id).exists()
+
+
+def mark(kind: str, request_id: str) -> bool:
+    """Record that something is done once for a request; False when it was recorded before, by any watcher."""
+    path = _mark_path(kind, request_id)
+    inbox.ensure_dir(path.parent)
+    try:
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+    except FileExistsError:
+        return False
+    return True
+
+
+@contextlib.contextmanager
+def dialog_lock() -> Iterator[bool]:
+    """Hold the right to show a dialog, across processes; yields False when another one is up."""
+    inbox.ensure_dir(root())
+    fd = os.open(root() / ".dialog.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+        else:
+            yield True
+    finally:
+        os.close(fd)
 
 
 def audit(event: str, request_id: str, **fields: Any) -> None:

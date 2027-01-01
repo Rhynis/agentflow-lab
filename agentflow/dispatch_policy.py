@@ -27,6 +27,8 @@ PRIVATE_NAME = "agentflow-private"
 REPO = Path(__file__).resolve().parent.parent  # this checkout: the claude.ai chat may be given it (docs/INBOX.md)
 MAX_HANDOFF_BYTES = 256 * 1024
 DEFAULT_MAX_TIMEOUT_MIN = 90  # dispatch.defaults.json's timeout_min
+DEFAULT_DIALOG_MIN = 10  # how long the Approve/Deny dialog stays up
+MAX_DIALOG_MIN = 24 * 60
 # Applied whatever the policy's own pattern says. Git reads a leading "-" as an option.
 BRANCH_CHARS_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,99}")
 BAD_IN_BRANCH = ("..", "//", "/.", ".lock/")
@@ -56,6 +58,8 @@ class Policy:
     daily_cap: int
     worktree_pattern: str = inbox.SEGMENT_RE.pattern
     max_timeout_min: float = DEFAULT_MAX_TIMEOUT_MIN
+    approve_dialog: bool = False
+    approve_dialog_timeout_min: float = DEFAULT_DIALOG_MIN
 
 
 @dataclass(frozen=True)
@@ -103,11 +107,24 @@ def _keep_apart(private: Path, shared: Iterable[Path]) -> None:
             )
 
 
+def _checkouts(repo: Path) -> tuple[Path, ...]:
+    """Return repo, and the main checkout too when repo is a linked worktree (its .git is then a file)."""
+    dot = repo / ".git"
+    if not dot.is_file():
+        return (repo,)
+    gitdir = repo / os.fsdecode(dot.read_bytes()).removeprefix("gitdir:").strip()
+    link = gitdir / "commondir"  # only a linked worktree has one, not a submodule
+    if not link.is_file():
+        return (repo,)
+    common = (gitdir / os.fsdecode(link.read_bytes()).strip()).resolve()
+    return (repo, common.parent) if common.name == ".git" else (repo,)
+
+
 def _check_private(private: Path) -> None:
     """Refuse a private folder that a shared folder contains, or that another user can read or write."""
     if not private.is_absolute():
         raise PolicyError("AGENTFLOW_PRIVATE_HOME must be an absolute path")
-    _keep_apart(private, (inbox.home(), Path.home() / ".agentflow", REPO))
+    _keep_apart(private, (inbox.home(), Path.home() / ".agentflow", *_checkouts(REPO)))
     if not private.exists():
         return
     st = private.stat()
@@ -189,6 +206,16 @@ POLICY_CHECKS: dict[str, tuple[Callable[[Any], bool], str]] = {
 OPTIONAL_KEYS = ("worktree_pattern", "max_timeout_min")
 
 
+def _dialog_settings(data: dict[str, Any]) -> dict[str, Any]:
+    """Read the dialog keys. Anything but true, or minutes that cannot be used, leaves the dialog off, not F4."""
+    minutes = data.get("approve_dialog_timeout_min", DEFAULT_DIALOG_MIN)
+    usable = _minutes(minutes) and minutes <= MAX_DIALOG_MIN
+    return {
+        "approve_dialog": usable and data.get("approve_dialog") is True,
+        "approve_dialog_timeout_min": minutes if usable else DEFAULT_DIALOG_MIN,
+    }
+
+
 def _parse_policy(raw: bytes) -> Policy:
     try:
         data = json.loads(raw)
@@ -207,7 +234,7 @@ def _parse_policy(raw: bytes) -> Policy:
     data["senders"] = tuple(data["senders"])
     data["projects"] = {name: Path(path) for name, path in data["projects"].items()}
     data["handoff_dirs"] = tuple(Path(d) for d in data["handoff_dirs"])
-    return Policy(**data)
+    return Policy(**{**data, **_dialog_settings(data)})
 
 
 def load() -> Policy | None:

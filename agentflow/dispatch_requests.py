@@ -2,8 +2,9 @@
 
 A JSON body sent to <project>/dispatch is checked against the policy (agentflow/dispatch_policy.py) and
 becomes a pending request, or goes to that inbox's rejected/ with the reason. Nothing starts until
-approve() is called from an interactive terminal and confirmed there; there is no automatic approval.
-Every step is in the audit log (agentflow/dispatch_store.py) and the sender gets a reply in its outbox.
+approve() is confirmed by a person, at an interactive terminal or in the dialog the watcher shows
+(agentflow/dispatch_watch.py); there is no automatic approval. Every step is in the audit log
+(agentflow/dispatch_store.py) and the sender gets a reply in its outbox.
 
 Requests arrive through the inbox and are copied into the private folder, which is where they are decided.
 The terminal requirement stops accidents and casual misuse by another session. It does not stop a
@@ -35,6 +36,7 @@ ROLE = inbox.REQUEST_ROLE  # <project>/dispatch: requests arrive here, and no se
 NO_TERMINAL = "approve and deny need an interactive terminal: stdin is not a TTY"
 NOT_PENDING = "no pending request with this id"
 CREATED_CHARS = 40
+TERMINAL, DIALOG = "terminal", "dialog"  # where the person decides
 SHOWN = ("id", "project", "sender", "branch", "worktree", "handoff", "created", "timeout_min")
 
 
@@ -58,7 +60,7 @@ def unread() -> int:
     return sum(len(list(inbox.inbox_dir(address(p)).glob("*.json"))) for p in _projects_with_requests())
 
 
-def _reply(project: str, sender: str, request_id: str, status: str, **extra: str) -> None:
+def _reply(project: str, sender: str, request_id: str, status: str, **extra: Any) -> None:
     body = json.dumps({"request": request_id, "status": status, **extra}, ensure_ascii=False)
     try:
         inbox_wake.reply(sender, body, address(project), request_id)  # also wakes the session that asked
@@ -146,13 +148,13 @@ def ingest(policy: Policy) -> list[Record]:
     return new
 
 
-def _who() -> dict[str, str]:
-    """What the audit log says of a decision: the OS user, not a name anyone claimed. _ask() checked the terminal."""
+def _who(via: str) -> dict[str, str]:
+    """What the audit log says of a decision: the OS user, not a name anyone claimed, and where it was made."""
     try:
         user = pwd.getpwuid(os.getuid()).pw_name
     except KeyError:
         user = f"uid {os.getuid()}"
-    return {"os_user": user, "terminal": "interactive"}
+    return {"os_user": user, **({"via": DIALOG} if via == DIALOG else {"terminal": "interactive"})}
 
 
 def _close(record: Record, source: str, target: str, reason: str, **who: str | None) -> dict[str, str]:
@@ -182,15 +184,18 @@ class NotDecided(Exception):
         self.result = {"id": request_id, "status": status, "reason": reason}
 
 
-def _ask(request_id: str, confirm: Confirm) -> Record:
-    """Show one pending request at the terminal and return it once confirmed. Holds no lock."""
-    if not sys.stdin.isatty():
+def _ask(request_id: str, confirm: Confirm, via: str) -> Record:
+    """Show one pending request to the person deciding and return it once confirmed. Holds no lock."""
+    if via != DIALOG and not sys.stdin.isatty():
         raise NotDecided(request_id, NO_TERMINAL)
     record = store.load("pending", request_id)
     if record is None:
         raise NotDecided(request_id, NOT_PENDING)
     if not confirm(record):
-        raise NotDecided(request_id, "not confirmed: type the request id to decide; the request stays pending")
+        unmet = (
+            "the request changed while the dialog was open" if via == DIALOG else "not confirmed: type the request id to decide"
+        )
+        raise NotDecided(request_id, f"{unmet}; the request stays pending")
     return record
 
 
@@ -204,21 +209,22 @@ def _still(shown: Record) -> Record:
     return record
 
 
-def _claim(policy: Policy, shown: Record) -> tuple[Record, bytes]:
+def _claim(policy: Policy, shown: Record, via: str) -> tuple[Record, bytes]:
     """Under the lock: take a confirmed request for one approver."""
     record = _still(shown)
+    who = _who(via)
     try:
         content = _recheck(policy, record)
     except Refused as exc:
-        _close(record, "pending", "rejected", str(exc), **_who())
+        _close(record, "pending", "rejected", str(exc), **who)
         raise NotDecided(record["id"], str(exc), "rejected") from exc
     problem = _cap_problem(policy)
     if problem:
         raise NotDecided(record["id"], f"{problem}; the request stays pending")
-    claimed = store.move(record["id"], "pending", "started", started_ts=time.time(), **_who())
+    claimed = store.move(record["id"], "pending", "started", started_ts=time.time(), **who)
     if claimed is None:
         raise NotDecided(record["id"], NOT_PENDING)
-    store.audit("approved", record["id"], **_who())
+    store.audit("approved", record["id"], **who)
     return claimed, content
 
 
@@ -230,8 +236,9 @@ def _start(policy: Policy, record: Record, content: bytes) -> dict[str, str]:
         dispatch_job.setup_venv(worktree)
         report = dispatch_job.start(handoff, repo, worktree, record.get("timeout_min"))
     except (dispatch_job.JobError, OSError) as exc:
+        who = {k: record[k] for k in ("os_user", "terminal", "via") if k in record}
         with store.lock():
-            return _close(record, "started", "failed", str(exc), os_user=record["os_user"], terminal=record["terminal"])
+            return _close(record, "started", "failed", str(exc), **who)
     with store.lock():
         store.save("started", {**record, "report_path": report})
         store.audit("started", record["id"], job_id=Path(report).stem, report_path=report, worktree=str(worktree))
@@ -249,27 +256,43 @@ def _policy_for(request_id: str) -> Policy:
     return policy
 
 
-def approve(request_id: str, confirm: Confirm) -> dict[str, str]:
-    """Start the job of one pending request confirmed at the terminal; status: started, refused, rejected or failed."""
+def approve(request_id: str, confirm: Confirm, via: str = TERMINAL) -> dict[str, str]:
+    """Start the job of one pending request a person confirmed; status: started, refused, rejected or failed.
+
+    via=DIALOG is for the watcher, which has the click of a person instead of a terminal.
+    """
     try:
         policy = _policy_for(request_id)
-        shown = _ask(request_id, confirm)
+        shown = _ask(request_id, confirm, via)
         with store.lock():
-            record, content = _claim(policy, shown)
+            record, content = _claim(policy, shown, via)
     except NotDecided as stop:
         return stop.result
     return _start(policy, record, content)
 
 
-def deny(request_id: str, confirm: Confirm, reason: str = "") -> dict[str, str]:
-    """Turn down one pending request, confirmed at the terminal."""
+def deny(request_id: str, confirm: Confirm, reason: str = "", via: str = TERMINAL) -> dict[str, str]:
+    """Turn down one pending request a person confirmed."""
     try:
         _policy_for(request_id)  # without a usable policy F4 is off, for this too
-        shown = _ask(request_id, confirm)
+        shown = _ask(request_id, confirm, via)
         with store.lock():
-            return _close(_still(shown), "pending", "denied", reason, **_who())
+            return _close(_still(shown), "pending", "denied", reason, **_who(via))
     except NotDecided as stop:
         return stop.result
+
+
+def report_finished(record: Record) -> bool:
+    """Tell the sender, once, how an approved job ended; False while it has no complete report."""
+    report = record.get("report_path")
+    if not report or store.marked("finished", record["id"]):
+        return False
+    ended = dispatch_job.outcome(Path(report))
+    if ended is None or not store.mark("finished", record["id"]):
+        return False
+    store.audit("finished", record["id"], **ended)
+    _reply(str(record.get("project")), str(record.get("sender")), record["id"], "finished", **ended)
+    return True
 
 
 def overview() -> dict[str, Any]:

@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from f4_fakes import ROOT, decide, load_cli, make_world
+from f4_fakes import ROOT, decide, git, load_cli, make_world
 from fastapi.testclient import TestClient
 
 from agentflow import dispatch_job, dispatch_policy
@@ -126,6 +126,20 @@ def test_a_private_folder_inside_this_checkout_is_refused(world, monkeypatch):
     with pytest.raises(dispatch_policy.PolicyError, match="is inside"):
         dispatch_policy.load()
     assert not (ROOT / "private-state").exists()
+
+
+@pytest.mark.parametrize("where", ["main", "worktree"])
+def test_from_a_worktree_the_main_checkout_is_refused_too(world, monkeypatch, tmp_path, where):
+    main = tmp_path / "checkout"
+    main.mkdir()
+    git(main, "init", "-q")
+    git(main, "commit", "-q", "--allow-empty", "-m", "one")
+    git(main, "worktree", "add", "-q", ".worktrees/w", "-b", "feat-w")
+    monkeypatch.setattr(dispatch_policy, "REPO", main / ".worktrees/w")  # the code runs from the worktree
+    inside = main if where == "main" else main / ".worktrees/w"
+    monkeypatch.setenv("AGENTFLOW_PRIVATE_HOME", str(inside / "private-state"))
+    with pytest.raises(dispatch_policy.PolicyError, match="is inside"):
+        dispatch_policy.load()
 
 
 @pytest.mark.parametrize("folder", ["handoffs", "repo"])

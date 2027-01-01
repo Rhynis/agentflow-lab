@@ -257,8 +257,8 @@ only `N older replies; pass include_old to see them`.
 
 **`<project>/dispatch` is not a mailbox.** It takes [requests for new headless jobs](DISPATCH.md#send-decide).
 `inbox_send` accepts only a request's JSON body for it (`handoff`, `branch`, `worktree`, optionally
-`timeout_min`), and nothing starts until you approve it at a terminal; the answer arrives as a reply to
-`from`. `inbox_read` refuses the address, `inbox_reply` cannot answer it, and it cannot be on the list
+`timeout_min`), and nothing starts until you approve it, at a terminal or in the
+[dialog](DISPATCH.md#the-dialog); the answer arrives as a reply to `from`. `inbox_read` refuses the address, `inbox_reply` cannot answer it, and it cannot be on the list
 of chat addresses.
 
 ```bash
@@ -297,6 +297,12 @@ python3 scripts/inbox_bridge.py --watch --no-notify
 
 Each message is announced once, also after a restart (markers in `~/.agentflow/notified/`). On the
 first run, what is already delivered or in the outbox is not announced; pending messages are.
+
+With a [dispatch policy](DISPATCH.md#turn-it-on-the-policy), the watcher also announces each new request for a job
+(sender, project and request id), can show an Approve/Deny dialog for it, and answers the sender when the job
+finishes ([details](DISPATCH.md#the-watcher-notification-dialog-job-done-reply)). The dialog is a window of
+`osascript`, not a notification: which identity it shows under and whether it needs its own one-time permission is
+**to be confirmed**.
 
 **One-time setup, or nothing may appear.** macOS is reported to file `osascript` notifications under
 **Script Editor**. Until Script Editor may notify, they are dropped, `osascript` still exits 0, and

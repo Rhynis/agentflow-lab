@@ -150,9 +150,9 @@ def test_cli_watch_notifies_the_list_and_the_extra_addresses(run, monkeypatch, f
 
 
 def test_cli_no_notify_and_bad_address(run, monkeypatch):
-    seen = []
-    monkeypatch.setattr(inbox_bridge, "watch", lambda _stop, _interval, each_pass=None: seen.append(each_pass))
-    assert cli.main(["--watch", "--no-notify"]) == 0 and seen == [None]
+    inbox.send("claude-ai", "a", sender="owner")
+    monkeypatch.setattr(inbox_bridge, "watch", lambda _stop, _interval, each_pass=None: each_pass())
+    assert cli.main(["--watch", "--no-notify"]) == 0 and run.calls == []
     with pytest.raises(SystemExit):
         cli.main(["--watch", "--notify", "../etc"])
 
@@ -163,4 +163,4 @@ def test_cli_refuses_an_unusable_list_unless_notifications_are_off(run, monkeypa
     allow("owner")
     assert cli.main(["--watch"]) == 2 and seen == []
     assert "claude_ai.json" in capsys.readouterr().err
-    assert cli.main(["--watch", "--no-notify"]) == 0 and seen == [None]
+    assert cli.main(["--watch", "--no-notify"]) == 0 and len(seen) == 1

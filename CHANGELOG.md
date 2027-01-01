@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Dispatch requests, follow-up (#95): with a policy, `scripts/inbox_bridge.py --watch` reads new requests,
+  notifies the owner (sender, project, request id) and answers the sender when the job finishes (exit status,
+  PR address). `"approve_dialog": true` in the policy adds a macOS Approve/Deny dialog (off by default; the
+  audit log records `via: dialog`). docs/DISPATCH.md.
+
 ### Changed
 - The agent inbox delivers through Claude Code's session socket when a live session holds the address
   (#85): an idle VS Code panel is woken and no channel flag is needed. `agent_send.py` does it in the
