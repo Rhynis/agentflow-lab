@@ -26,6 +26,7 @@ import secrets
 import stat
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -303,8 +304,11 @@ def pending_files(address: str) -> list[Path]:
     return sorted(inbox_dir(address).glob("*.json"))
 
 
-def claim_pending(address: str) -> list[Message]:
-    """Deliver every pending message of an address once: refuse unsafe files, claim the rest by rename."""
+def claim_pending(address: str, wanted: Callable[[Message], bool] | None = None) -> list[Message]:
+    """Deliver every pending message of an address once: refuse unsafe files, claim the rest by rename.
+
+    With `wanted`, a message it turns down is left pending.
+    """
     folder = inbox_dir(address)
     if not folder.is_dir():
         return []
@@ -314,6 +318,8 @@ def claim_pending(address: str) -> list[Message]:
         msg, reason = read_checked(path, address)
         if msg is None:
             reject(path, reason)
+            continue
+        if wanted and not wanted(msg):
             continue
         delivered = ensure_dir(folder / "delivered")
         try:

@@ -25,7 +25,7 @@ def replies(*bodies, to="claude-ai"):
 
 def bodies(text):
     """The numbered reply bodies a result shows, in order."""
-    return re.findall(r"^reply-(\d+)", text, re.MULTILINE)
+    return re.findall(r"\breply-(\d+)", text)
 
 
 def numbered(first, last, pad=""):
@@ -69,14 +69,10 @@ def test_include_old_is_capped_by_count_and_pages_back(af_home):
     assert seen == [f"{i:03d}" for i in range(45)]
 
 
-def test_a_result_is_capped_by_size_but_always_shows_one_reply(af_home):
-    big = "x" * 30_000
-    ids = replies(*numbered(0, 4, pad=f" {big}"))
+def test_a_long_reply_costs_one_line(af_home):
+    replies(*numbered(0, 4, pad=f" {'x' * 30_000}"))
     for text in (read(), read(include_old=True)):
-        assert bodies(text) == ["002", "003"] and len(text) < 80_000
-    huge = replies("reply-004 " + "y" * 65_000)
-    assert bodies(read()) == ["004"]
-    assert bodies(read(include_old=True, before=huge[0])) == ["002", "003"] and ids
+        assert bodies(text) == ["000", "001", "002", "003"] and len(text) < 2_000
 
 
 def test_an_unknown_before_is_an_error(af_home):
