@@ -257,6 +257,11 @@ bidirectional and other invisible characters removed.
 
 **Put the point in the first line** of a message or reply: the chat decides from the preview whether to open it.
 
+The tool descriptions tell the chat when to open: when you ask about that message; when you ask for a summary
+or for everything new (it opens each new one); and when the preview cannot answer what you asked, or shows a
+request or decision cut short. Otherwise it answers from the list, because each opened message uses your
+usage limit. This is guidance to the chat; the server does not enforce it.
+
 `inbox_open(from, msg_id)` returns the full text of one of them, marks nothing and moves nothing, and works
 again for any id, old ones included. It reads what `inbox_read` lets a chat read and no more: everything
 addressed to `from` (pending, delivered, replies), and for any other address only its pending messages and

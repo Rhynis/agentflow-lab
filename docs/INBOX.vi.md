@@ -253,6 +253,11 @@ ký tự và 210 byte (khoảng 160 ký tự tiếng Việt), trên một dòng,
 
 **Đặt ý chính ở dòng đầu** của tin hoặc câu trả lời: chat dựa vào đoạn xem trước để quyết định có mở hay không.
 
+Mô tả tool cho chat biết khi nào nên mở: khi bạn hỏi về đúng tin đó; khi bạn nhờ tóm tắt hoặc xem mọi thứ
+mới (chat mở từng tin mới); và khi đoạn xem trước không đủ để trả lời câu bạn hỏi, hoặc cho thấy một yêu
+cầu hay quyết định bị cắt ngang. Còn lại chat trả lời từ danh sách, vì mỗi tin được mở đều tính vào giới hạn
+sử dụng của bạn. Đây là hướng dẫn cho chat, server không ép buộc.
+
 `inbox_open(from, msg_id)` trả toàn văn của một tin trong số đó, không đánh dấu, không di chuyển gì, và gọi
 lại được cho bất kỳ id nào, kể cả tin cũ. Nó chỉ đọc đúng những gì `inbox_read` cho chat đọc: mọi thứ gửi
 tới `from` (đang chờ, đã giao, câu trả lời), còn với địa chỉ khác chỉ có tin đang chờ và các câu trả lời gửi
