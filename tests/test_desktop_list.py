@@ -213,6 +213,22 @@ def test_the_new_tool_and_filters_are_listed(af_home):
     assert tools["inbox_read"]["required"] == ["from"]
 
 
+def test_the_tool_texts_say_when_to_open_a_message():
+    server = desktop_inbox_mcp.DesktopMailbox(io.StringIO())
+    texts = {t["name"]: t["description"] for t in server.list_tools({})["tools"]}
+    for phrase in (
+        "Open when the user asks about that message",
+        "asks for a summary or everything new (open each new one)",
+        "the preview cannot answer",
+        "shows a request or decision cut short",
+        "Otherwise answer from inbox_read's list",
+        "usage limit",
+    ):
+        assert phrase in texts["inbox_open"]
+    assert "Answer from this list unless a case in inbox_open's description applies" in texts["inbox_read"]
+    assert "as inbox_open's description says" in server.initialize({})["instructions"]
+
+
 # ------------------------------------------------------------------ filters
 def test_since_a_time_lists_only_newer_items(af_home):
     old, new = put("claude-ai", "old", created=at(10)), put("claude-ai", "new", created=at(12))
