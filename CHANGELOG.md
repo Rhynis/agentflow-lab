@@ -17,6 +17,8 @@ All notable changes to this project are documented here. The format follows
   of full text (#101). The new `inbox_open` reads one message and marks nothing. `inbox_read` takes `sender`
   and `since`. A result holds at most 16 KiB (was 64 KiB); pending messages a list has no room for stay
   pending. Restart Claude Desktop to get the new tool. docs/INBOX.md.
+- The claude.ai mailbox's tool texts say when the chat should open a message and when to answer from the list
+  (#103). Restart Claude Desktop to get the new wording.
 - The agent inbox delivers through Claude Code's session socket when a live session holds the address
   (#85): an idle VS Code panel is woken and no channel flag is needed. `agent_send.py` does it in the
   same command; `scripts/inbox_bridge.py --watch` (optional) picks up files written through the

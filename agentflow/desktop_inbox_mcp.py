@@ -59,7 +59,8 @@ MAX_TEXT_BYTES = inbox.MAX_BYTES - 1024  # a message file over MAX_BYTES is refu
 INSTRUCTIONS = (
     f"The agent inbox of this Mac. {inbox.PREAMBLE} In every call, give your own claude.ai address as `from` "
     "(the owner names each chat; never another chat's). "
-    "Nothing is pushed into this chat: call inbox_read to list what is waiting, then inbox_open for what you need."
+    "Nothing is pushed into this chat: call inbox_read to list what is waiting, then open or answer from the list "
+    "as inbox_open's description says."
 )
 FROM = "Your own claude.ai address, as the owner named this chat (for example claude-ai)"
 
@@ -85,7 +86,7 @@ TOOLS = [
         "inbox_read",
         "List the agent inbox, one line each (id, sender, time, size, first words): pending messages and the replies "
         "not listed to you before. Your own messages are then marked delivered, and the replies shown. "
-        "inbox_open gives the full text.",
+        "Answer from this list unless a case in inbox_open's description applies.",
         {
             "address": "Whose mail to list: default yours. Any other address is listed without being marked.",
             "include_old": "Also list replies already shown, newest first up to the cap",
@@ -98,7 +99,10 @@ TOOLS = [
     ),
     _tool(
         "inbox_open",
-        "Read the full text of one message or reply, by the msg_id inbox_read listed. Marks and moves nothing.",
+        "Read the full text of one message or reply, by the msg_id inbox_read listed. Marks and moves nothing. "
+        "Open when the user asks about that message, or asks for a summary or everything new (open each new one), "
+        "or the preview cannot answer what was asked or shows a request or decision cut short. "
+        "Otherwise answer from inbox_read's list: each open uses the chat's usage limit.",
         {"msg_id": "The id of the message"},
     ),
     _tool(
